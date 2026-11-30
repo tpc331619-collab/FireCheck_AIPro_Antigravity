@@ -981,29 +981,6 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 onDragStart={(e) => e.preventDefault()}
                             />
 
-                            {/* 方案 C: 導航動態虛線路線 (連接當前所在位置與下一個推薦目標) */}
-                            {isNavActive && userLocation && nextTarget && (
-                                <svg className="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible">
-                                    <defs>
-                                        <linearGradient id="navLineGrad" x1={`${userLocation.x}%`} y1={`${userLocation.y}%`} x2={`${nextTarget.marker.x}%`} y2={`${nextTarget.marker.y}%`} gradientUnits="userSpaceOnUse">
-                                            <stop offset="0%" stopColor="#ef4444" stopOpacity="0.9" />
-                                            <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.9" />
-                                        </linearGradient>
-                                    </defs>
-                                    <line
-                                        x1={`${userLocation.x}%`}
-                                        y1={`${userLocation.y}%`}
-                                        x2={`${nextTarget.marker.x}%`}
-                                        y2={`${nextTarget.marker.y}%`}
-                                        stroke="url(#navLineGrad)"
-                                        strokeWidth="3.5"
-                                        strokeDasharray="6 4"
-                                        strokeLinecap="round"
-                                    >
-                                        <animate attributeName="stroke-dashoffset" from="40" to="0" dur="1s" repeatCount="indefinite" />
-                                    </line>
-                                </svg>
-                            )}
                             {/* Markers */}
                             {currentMap.markers.map(marker => {
                                 // 所有標註點均可點擊（由 handleMarkerClick 統一處理未到期強制檢查、已完成提醒或一般檢查）
@@ -1053,28 +1030,28 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                         <marker
                                             id="route-arrow-primary"
                                             viewBox="0 0 10 10"
-                                            refX="6"
+                                            refX="7.5"
                                             refY="5"
-                                            markerWidth="6"
-                                            markerHeight="6"
+                                            markerWidth="4.2"
+                                            markerHeight="4.2"
                                             orient="auto-start-reverse"
                                         >
-                                            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0284c7" />
+                                            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" />
                                         </marker>
                                         <marker
                                             id="route-arrow-secondary"
                                             viewBox="0 0 10 10"
-                                            refX="6"
+                                            refX="7.5"
                                             refY="5"
-                                            markerWidth="5"
-                                            markerHeight="5"
+                                            markerWidth="3.8"
+                                            markerHeight="3.8"
                                             orient="auto-start-reverse"
                                         >
-                                            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#38bdf8" fillOpacity="0.85" />
+                                            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0284c7" fillOpacity="0.9" />
                                         </marker>
                                     </defs>
 
-                                    {/* 1. 從「現在所在」➔「推薦下一個目標」(唯一定向引導粗線 + 箭頭) */}
+                                    {/* 1. 從「現在所在」➔「推薦下一個目標」(唯一定向引導線 + 箭頭，依 zoom 等比保持固定螢幕粗細) */}
                                     {activeTarget && (() => {
                                         const uPos = (userLocation.markerId && markerDisplayPos[userLocation.markerId]) || userLocation;
                                         const tPos = getPos(activeTarget.marker);
@@ -1084,12 +1061,12 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 y1={`${uPos.y}%`}
                                                 x2={`${tPos.x}%`}
                                                 y2={`${tPos.y}%`}
-                                                stroke="#0284c7"
-                                                strokeWidth="4.5"
-                                                strokeDasharray="8 5"
+                                                stroke="#2563eb"
+                                                strokeWidth={2.2 / zoom}
+                                                strokeDasharray={`${5 / zoom} ${3.5 / zoom}`}
                                                 strokeLinecap="round"
                                                 markerEnd="url(#route-arrow-primary)"
-                                                className="drop-shadow-md opacity-95 animate-pulse"
+                                                className="drop-shadow-[0_0_2px_rgba(255,255,255,0.95)]"
                                             />
                                         );
                                     })()}
@@ -1106,16 +1083,16 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 y1={`${prevPos.y}%`}
                                                 x2={`${currPos.x}%`}
                                                 y2={`${currPos.y}%`}
-                                                stroke="#38bdf8"
-                                                strokeWidth="2.5"
-                                                strokeDasharray="6 4"
-                                                strokeOpacity="0.75"
+                                                stroke="#0284c7"
+                                                strokeWidth={1.6 / zoom}
+                                                strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+                                                strokeOpacity="0.85"
                                                 strokeLinecap="round"
                                                 markerEnd="url(#route-arrow-secondary)"
-                                                className="drop-shadow-sm"
+                                                className="drop-shadow-[0_0_1.5px_rgba(255,255,255,0.9)]"
                                             />
                                         );
-                                    })()}
+                                    })}
                                 </svg>
                             )}
 
