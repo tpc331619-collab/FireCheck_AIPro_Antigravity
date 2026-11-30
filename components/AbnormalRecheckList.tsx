@@ -888,16 +888,15 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
             ) : (
                 // 列表頁面 (保持不變)
                 <div className="flex flex-col h-full bg-gradient-to-br from-slate-200/90 via-slate-100 to-zinc-200/80 relative text-slate-800">
-                    <div className="bg-white/90 backdrop-blur-md shadow-sm border-b border-slate-300/70 sticky top-0 z-40">
-                        <div className={`h-1 w-full bg-gradient-to-r ${viewMode === 'pending' ? 'from-red-500 via-amber-500 to-orange-400' : 'from-emerald-500 via-teal-500 to-cyan-400'}`} />
+                    <div className="bg-white/95 backdrop-blur-md shadow-sm border-b border-slate-300/80 sticky top-0 z-40">
                         <div className="max-w-7xl mx-auto px-4 py-2 sm:py-3">
                             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                                 <div className="flex items-center gap-2.5">
-                                    <button onClick={onBack} className="p-2 -ml-2 text-slate-700 hover:bg-slate-200/60 rounded-full transition-colors cursor-pointer">
-                                        <ArrowLeft className="w-6 h-6" />
+                                    <button onClick={onBack} className="p-2 -ml-2 text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
+                                        <ArrowLeft className="w-5 h-5" />
                                     </button>
-                                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center shadow-sm ${viewMode === 'pending' ? 'bg-gradient-to-br from-amber-500 to-orange-600' : 'bg-gradient-to-br from-emerald-500 to-teal-600'}`}>
-                                        <AlertTriangle className="w-4 h-4 text-white" />
+                                    <div className={`w-8 h-8 rounded-lg border flex items-center justify-center ${viewMode === 'pending' ? 'bg-amber-50 border-amber-200/80 text-amber-600' : 'bg-emerald-50 border-emerald-200/80 text-emerald-600'}`}>
+                                        <AlertTriangle className="w-4 h-4" />
                                     </div>
                                     <h1 className="font-extrabold text-lg text-slate-900 whitespace-nowrap">{t('abnormalRecheckList')}</h1>
                                     <span className={`sm:hidden ml-auto px-2 py-0.5 rounded-full text-xs font-bold ${viewMode === 'pending'
@@ -980,33 +979,30 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                     <div className="animate-spin rounded-full h-10 w-10 border-4 border-slate-200 border-t-orange-600"></div>
                                 </div>
                             ) : filteredRecords.length === 0 ? (
-                                <div className={`relative overflow-hidden text-center py-16 px-6 rounded-2xl shadow-lg border backdrop-blur-md ${viewMode === 'pending'
-                                    ? 'bg-gradient-to-br from-white via-emerald-50/75 to-teal-100/70 border-emerald-200/80'
-                                    : 'bg-gradient-to-br from-white via-slate-50 to-blue-50/80 border-slate-200/90'
-                                    }`}>
-                                    <div className={`absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r ${viewMode === 'pending' ? 'from-emerald-500 via-teal-400 to-cyan-400' : 'from-slate-400 via-blue-400 to-indigo-400'}`} />
-                                    <div className={`w-20 h-20 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-md ${viewMode === 'pending' ? 'bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-200' : 'bg-gradient-to-br from-slate-500 to-slate-600 shadow-slate-200'}`}>
-                                        <CheckCircle className="w-11 h-11 text-white" />
+                                <div className="relative overflow-hidden text-center py-14 px-6 rounded-lg shadow-sm border border-slate-300/90 bg-white">
+                                    <div className={`absolute inset-y-0 left-0 w-1.5 ${viewMode === 'pending' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                                    <div className={`w-16 h-16 rounded-xl border flex items-center justify-center mx-auto mb-4 ${viewMode === 'pending' ? 'bg-emerald-50 border-emerald-200 text-emerald-600' : 'bg-slate-100 border-slate-200 text-slate-500'}`}>
+                                        <CheckCircle className="w-9 h-9" />
                                     </div>
-                                    <h3 className="text-xl font-extrabold text-slate-800">
+                                    <h3 className="text-lg font-extrabold text-slate-900">
                                         {viewMode === 'pending' ? t('noPendingRecords') : t('noCompletedRecords')}
                                     </h3>
-                                    <p className="text-slate-600 text-sm mt-2 font-medium">
+                                    <p className="text-slate-600 text-sm mt-1.5 font-medium">
                                         {viewMode === 'pending' ? t('allAbnormalFixed') : t('noFixedYet')}
                                     </p>
                                 </div>
                             ) : (
-                                <div className="space-y-4">
+                                <div className="space-y-3">
                                     {filteredRecords.map(record => {
                                         const photoUrl = equipmentPhotoMap[record.equipmentId];
                                         return (
                                             <div
                                                 key={record.id}
                                                 onClick={() => setSelectedRecord(record)}
-                                                className={`relative p-5 rounded-2xl border border-l-4 transition-all cursor-pointer group flex flex-col sm:flex-row overflow-hidden shadow-md hover:-translate-y-0.5 ${
+                                                className={`relative p-5 pl-6 rounded-lg border border-l-[6px] bg-white hover:bg-slate-50/70 transition-all cursor-pointer group flex flex-col sm:flex-row overflow-hidden shadow-sm hover:shadow-md ${
                                                     viewMode === 'pending'
-                                                        ? 'bg-gradient-to-br from-white via-orange-50/70 to-amber-100/60 border-orange-200/80 border-l-red-500 hover:border-orange-400 hover:shadow-xl'
-                                                        : 'bg-gradient-to-br from-white via-emerald-50/70 to-teal-100/60 border-emerald-200/80 border-l-emerald-500 hover:border-emerald-400 hover:shadow-xl'
+                                                        ? 'border-slate-300/90 border-l-red-600 hover:border-red-400'
+                                                        : 'border-slate-300/90 border-l-emerald-600 hover:border-emerald-400'
                                                 }`}
                                             >
                                                 {/* 已完成卡片右上斜向微浮水印章 */}

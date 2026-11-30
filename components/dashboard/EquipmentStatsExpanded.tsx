@@ -133,8 +133,7 @@ export const EquipmentStatsExpanded: React.FC<EquipmentStatsExpandedProps> = ({ 
     };
 
     return (
-        <div className="mt-4 overflow-hidden bg-gradient-to-br from-slate-100/95 via-slate-50/95 to-indigo-50/85 backdrop-blur-md rounded-2xl border border-white/80 shadow-2xl animate-in fade-in slide-in-from-top-2 duration-300">
-            <div className="h-1 w-full bg-gradient-to-r from-slate-600 via-indigo-500 to-blue-500" />
+        <div className="mt-4 overflow-hidden bg-white/95 backdrop-blur-md rounded-lg border border-slate-300/90 shadow-md animate-in fade-in slide-in-from-top-2 duration-300">
             <div className="p-5">
             {totalCount === 0 ? (
                 <div className="text-center py-6 text-slate-400 text-sm">
@@ -158,13 +157,13 @@ export const EquipmentStatsExpanded: React.FC<EquipmentStatsExpandedProps> = ({ 
                                 <button
                                     key={idx}
                                     onClick={() => onMyEquipment(item.name)}
-                                    className="flex items-center justify-between p-2.5 bg-gradient-to-br from-white via-white to-indigo-50/80 hover:to-indigo-100/80 border border-indigo-200/70 border-l-4 border-l-indigo-500 hover:border-indigo-400 rounded-xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all text-left group"
+                                    className="flex items-center justify-between p-2.5 bg-white hover:bg-slate-50/90 border border-slate-300/90 border-l-[5px] border-l-indigo-600 hover:border-indigo-400 rounded-lg shadow-xs hover:shadow-sm transition-all text-left group"
                                     title={`點擊查看 ${item.name} 清單`}
                                 >
-                                    <span className="text-xs font-bold text-slate-700 group-hover:text-indigo-700 truncate mr-2">
+                                    <span className="text-xs font-bold text-slate-800 group-hover:text-indigo-700 truncate mr-2">
                                         {item.name}
                                     </span>
-                                    <span className="text-xs font-extrabold px-2 py-0.5 bg-indigo-50 group-hover:bg-indigo-600 group-hover:text-white text-indigo-700 border border-indigo-200/80 group-hover:border-indigo-600 rounded-lg transition-colors shrink-0">
+                                    <span className="text-xs font-extrabold px-2 py-0.5 bg-indigo-50 group-hover:bg-indigo-600 group-hover:text-white text-indigo-700 border border-indigo-200/80 group-hover:border-indigo-600 rounded-md tabular-nums transition-colors shrink-0">
                                         {item.count}
                                     </span>
                                 </button>

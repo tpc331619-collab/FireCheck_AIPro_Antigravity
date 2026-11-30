@@ -2186,8 +2186,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         </div>
                     )}
 
-                    {/* Main Actions Grid (Dynamic Order) */}
-                    <div className={`grid gap-3 ${!user.isGuest ? 'pt-3.5 mt-1 border-t border-white/10' : ''} ${user.isGuest
+                    {/* Main Actions Grid (Industrial Safety / Control Room HUD Style) */}
+                    <div className={`grid gap-3 ${!user.isGuest ? 'pt-4 mt-1 border-t border-white/15' : ''} ${user.isGuest
                         ? 'grid-cols-2'
                         : 'grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
                         }`}>
@@ -2198,56 +2198,54 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={() => setIsInspectionModeOpen(true)}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-blue-50/90 to-sky-100/85 backdrop-blur-md p-4 text-left border border-blue-200/80 shadow-md transition-all duration-300 hover:border-blue-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-blue-500 hover:shadow-md active:scale-[0.99]"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <Flame className="w-24 h-24 text-blue-600 -mr-8 -mt-8 rotate-12" />
-                                            </div>
+                                            <div className={`absolute inset-y-0 left-0 w-1.5 ${inspectionProgress.pendingCount > 0 ? 'bg-blue-600' : 'bg-emerald-500'}`} />
                                             <div className="flex items-start justify-between mb-3">
-                                                <div className="relative p-2.5 bg-gradient-to-br from-blue-500 to-blue-600 rounded-xl w-fit shadow-lg shadow-blue-200 group-hover:scale-110 transition-transform">
+                                                <div className="relative p-2 bg-blue-50 border border-blue-200/80 rounded-md w-fit text-blue-600 shadow-xs group-hover:bg-blue-600 group-hover:text-white group-hover:border-blue-600 transition-colors">
                                                     {/* 消防查檢表 + 火苗 */}
-                                                    <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                         <rect x="5" y="4" width="14" height="17" rx="2" />
                                                         <path d="M9 4V2h6v2" />
                                                         <path d="M12 9c1.5 1.8 2.5 3.1 2.5 4.5a2.5 2.5 0 0 1-5 0c0-1.4 1-2.7 2.5-4.5z" fill="currentColor" fillOpacity="0.25" />
                                                         <path d="M9 17.5h6" />
                                                     </svg>
                                                     {inspectionProgress.pendingCount > 0 && (
-                                                        <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4">
+                                                        <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5">
                                                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                                                            <span className="relative inline-flex rounded-full h-4 w-4 bg-red-500 border-2 border-white shadow-sm"></span>
+                                                            <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white shadow-sm"></span>
                                                         </span>
                                                     )}
                                                 </div>
                                                 {nameCount > 0 && (
-                                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${inspectionProgress.pendingCount > 0
-                                                        ? 'bg-red-50 text-red-600 border-red-200'
-                                                        : 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                                                    <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-bold border tabular-nums ${inspectionProgress.pendingCount > 0
+                                                        ? 'bg-red-50 text-red-700 border-red-300'
+                                                        : 'bg-emerald-50 text-emerald-700 border-emerald-300'
                                                         }`}>
+                                                        <span className={`w-1.5 h-1.5 rounded-full ${inspectionProgress.pendingCount > 0 ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'}`} />
                                                         達成率 {inspectionProgress.rate}%
                                                     </span>
                                                 )}
                                             </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('startInspectionTitle')}</h3>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('startInspectionTitle')}</h3>
                                             {nameCount > 0 ? (
                                                 <div className="space-y-1.5">
-                                                    <p className={`text-[11px] font-bold leading-tight tracking-tight ${inspectionProgress.pendingCount > 0 ? 'text-red-600' : 'text-emerald-600'
+                                                    <p className={`text-xs font-bold leading-snug tabular-nums ${inspectionProgress.pendingCount > 0 ? 'text-red-600' : 'text-emerald-700'
                                                         }`} style={{ fontFamily: "'Outfit', sans-serif" }}>
                                                         {inspectionProgress.pendingCount > 0
                                                             ? `尚有 ${inspectionProgress.pendingCount} 具設備需檢查`
                                                             : `✓ 本期 ${nameCount} 具設備皆已定檢`}
                                                     </p>
-                                                    <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                                                    <div className="w-full h-1.5 bg-slate-200 rounded-sm overflow-hidden">
                                                         <div
-                                                            className={`h-full rounded-full transition-all duration-500 ${inspectionProgress.pendingCount > 0 ? 'bg-blue-500' : 'bg-emerald-500'
+                                                            className={`h-full transition-all duration-500 ${inspectionProgress.pendingCount > 0 ? 'bg-blue-600' : 'bg-emerald-500'
                                                                 }`}
                                                             style={{ width: `${inspectionProgress.rate}%` }}
                                                         />
                                                     </div>
                                                 </div>
                                             ) : (
-                                                <p className="text-[11px] font-semibold text-blue-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('startInspectionDesc')}</p>
+                                                <p className="text-xs font-semibold text-slate-600 leading-snug" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('startInspectionDesc')}</p>
                                             )}
                                         </button>
                                     );
@@ -2257,51 +2255,49 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={() => setShowAbnormalRecheck(true)}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-amber-50/90 to-orange-100/80 backdrop-blur-md p-4 text-left border border-amber-200/80 shadow-md transition-all duration-300 hover:border-amber-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98] flex items-center justify-between gap-3"
+                                            className={`group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border shadow-sm transition-all duration-200 hover:shadow-md active:scale-[0.99] flex items-center justify-between gap-3 ${abnormalCount > 0 ? 'border-red-300 hover:border-red-500' : 'border-slate-300/90 hover:border-amber-500'}`}
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500 via-orange-400 to-red-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <AlertOctagon className="w-24 h-24 text-amber-600 -mr-8 -mt-8 rotate-12" />
-                                            </div>
+                                            <div className={`absolute inset-y-0 left-0 w-1.5 ${abnormalCount > 0 ? 'bg-red-600' : 'bg-amber-500'}`} />
                                             <div className="min-w-0">
-                                                <div className="relative p-2.5 bg-gradient-to-br from-amber-500 to-orange-600 rounded-xl w-fit mb-3 shadow-lg shadow-amber-200 group-hover:scale-110 transition-transform">
+                                                <div className={`relative p-2 rounded-md w-fit mb-3 border shadow-xs transition-colors ${abnormalCount > 0 ? 'bg-red-50 border-red-200/80 text-red-600 group-hover:bg-red-600 group-hover:text-white group-hover:border-red-600' : 'bg-amber-50 border-amber-200/80 text-amber-600 group-hover:bg-amber-500 group-hover:text-white group-hover:border-amber-500'}`}>
                                                     {/* 消防警鈴 / 異常復歸 */}
-                                                    <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                         <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
                                                         <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                                                         <path d="M12 7v4" />
                                                         <circle cx="12" cy="13.5" r="0.6" fill="currentColor" />
                                                     </svg>
                                                     {abnormalCount > 0 && (
-                                                        <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4">
+                                                        <span className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5">
                                                             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                                                            <span className="relative inline-flex rounded-full h-4 w-4 bg-red-500 border-2 border-white shadow-sm"></span>
+                                                            <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white shadow-sm"></span>
                                                         </span>
                                                     )}
                                                 </div>
-                                                <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('abnormalRecheck')}</h3>
-                                                <p className={`text-[11px] font-bold leading-tight tracking-tight ${abnormalCount > 0 ? 'text-red-600' : 'text-amber-900/80'}`} style={{ fontFamily: "'Outfit', sans-serif" }}>
+                                                <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('abnormalRecheck')}</h3>
+                                                <p className={`text-xs font-bold leading-snug ${abnormalCount > 0 ? 'text-red-600' : 'text-slate-600'}`} style={{ fontFamily: "'Outfit', sans-serif" }}>
                                                     {abnormalCount > 0 ? `${abnormalCount}${t('pendingCountSuffix')}` : t('noAbnormalItems')}
                                                 </p>
                                             </div>
 
-                                            {/* 右側明顯異常筆數顯示 */}
-                                            <div className={`relative z-10 shrink-0 flex flex-col items-center justify-center min-w-[72px] px-3 py-2 rounded-2xl border transition-all ${abnormalCount > 0
-                                                ? 'bg-red-50/90 border-red-200 shadow-sm shadow-red-100 group-hover:bg-red-100/80'
-                                                : 'bg-emerald-50/70 border-emerald-200/80'
+                                            {/* 右側戰情儀表計數盒 */}
+                                            <div className={`relative z-10 shrink-0 flex flex-col items-center justify-center min-w-[70px] px-3 py-2 rounded-lg border transition-all ${abnormalCount > 0
+                                                ? 'bg-red-50 border-red-300 group-hover:bg-red-100/70'
+                                                : 'bg-slate-50 border-slate-200'
                                                 }`}>
                                                 <div className="flex items-baseline gap-0.5">
-                                                    <span className={`text-3xl font-black tabular-nums leading-none tracking-tight ${abnormalCount > 0 ? 'text-red-600' : 'text-emerald-600'
+                                                    <span className={`text-2xl font-black tabular-nums leading-none tracking-tight ${abnormalCount > 0 ? 'text-red-600' : 'text-emerald-600'
                                                         }`} style={{ fontFamily: "'Outfit', sans-serif" }}>
                                                         {abnormalCount}
                                                     </span>
-                                                    <span className={`text-xs font-extrabold ${abnormalCount > 0 ? 'text-red-500' : 'text-emerald-600'
+                                                    <span className={`text-xs font-extrabold ${abnormalCount > 0 ? 'text-red-600' : 'text-emerald-600'
                                                         }`}>
                                                         筆
                                                     </span>
                                                 </div>
-                                                <span className={`text-[10px] font-extrabold mt-1 tracking-wider ${abnormalCount > 0 ? 'text-red-600' : 'text-emerald-700'
+                                                <span className={`inline-flex items-center gap-1 text-[10px] font-bold mt-1 tracking-wide ${abnormalCount > 0 ? 'text-red-700' : 'text-emerald-700'
                                                     }`}>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${abnormalCount > 0 ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'}`} />
                                                     {abnormalCount > 0 ? '待複檢' : '全數正常'}
                                                 </span>
                                             </div>
@@ -2313,22 +2309,24 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={scrollToHistory}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-indigo-50/90 to-violet-100/80 backdrop-blur-md p-4 text-left border border-indigo-200/80 shadow-md transition-all duration-300 hover:border-indigo-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-indigo-500 hover:shadow-md active:scale-[0.99]"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-indigo-500 via-violet-500 to-purple-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <ScrollText className="w-24 h-24 text-indigo-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-indigo-600" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-indigo-50 border border-indigo-200/80 rounded-md w-fit text-indigo-600 shadow-xs group-hover:bg-indigo-600 group-hover:text-white group-hover:border-indigo-600 transition-colors">
+                                                    {/* 消防安檢紀錄簿 + 認證章 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <path d="M6 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+                                                        <path d="M8 7h6M8 11h6" />
+                                                        <path d="M12.5 15.5l1.2 1.2 2.3-2.5" />
+                                                    </svg>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 font-mono tabular-nums">
+                                                    LOG
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-indigo-500 to-violet-600 rounded-xl w-fit mb-3 shadow-lg shadow-indigo-200 group-hover:scale-110 transition-transform">
-                                                {/* 消防安檢紀錄簿 + 認證章 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M6 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
-                                                    <path d="M8 7h6M8 11h6" />
-                                                    <path d="M12.5 15.5l1.2 1.2 2.3-2.5" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('history')}</h3>
-                                            <p className="text-[11px] font-semibold text-indigo-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{flattenedHistory.length} {t('historyRecordsCount')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('history')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug tabular-nums" style={{ fontFamily: "'Outfit', sans-serif" }}>{flattenedHistory.length} {t('historyRecordsCount')}</p>
                                         </button>
                                     );
 
@@ -2337,23 +2335,25 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={() => onMyEquipment()}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-cyan-50/90 to-teal-100/80 backdrop-blur-md p-4 text-left border border-cyan-200/80 shadow-md transition-all duration-300 hover:border-cyan-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-teal-500 hover:shadow-md active:scale-[0.99]"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-500 via-teal-400 to-emerald-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <Building className="w-24 h-24 text-cyan-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-teal-600" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-teal-50 border border-teal-200/80 rounded-md w-fit text-teal-600 shadow-xs group-hover:bg-teal-600 group-hover:text-white group-hover:border-teal-600 transition-colors">
+                                                    {/* 滅火器圖示 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <path d="M15 6.5V4a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v2.5" />
+                                                        <path d="M9 6.5h6l1.5 2.5v10a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V9L9 6.5z" />
+                                                        <path d="M15 4h3.5a1.5 1.5 0 0 1 1.5 1.5V9" />
+                                                        <path d="M10.5 12h3" />
+                                                    </svg>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 font-mono">
+                                                    LIST
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-cyan-500 to-teal-600 rounded-xl w-fit mb-3 shadow-lg shadow-cyan-200 group-hover:scale-110 transition-transform">
-                                                {/* 滅火器圖示 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M15 6.5V4a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v2.5" />
-                                                    <path d="M9 6.5h6l1.5 2.5v10a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V9L9 6.5z" />
-                                                    <path d="M15 4h3.5a1.5 1.5 0 0 1 1.5 1.5V9" />
-                                                    <path d="M10.5 12h3" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('myEquipment')}</h3>
-                                            <p className="text-[11px] font-semibold text-teal-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('myEquipmentDesc')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('myEquipment')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('myEquipmentDesc')}</p>
                                         </button>
                                     );
 
@@ -2362,21 +2362,23 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={() => setIsEquipmentMapOpen(true)}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-purple-50/90 to-fuchsia-100/80 backdrop-blur-md p-4 text-left border border-purple-200/80 shadow-md transition-all duration-300 hover:border-purple-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-purple-500 hover:shadow-md active:scale-[0.99]"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-purple-500 via-fuchsia-500 to-pink-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <MapPinned className="w-24 h-24 text-purple-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-purple-600" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-purple-50 border border-purple-200/80 rounded-md w-fit text-purple-600 shadow-xs group-hover:bg-purple-600 group-hover:text-white group-hover:border-purple-600 transition-colors">
+                                                    {/* 消防點位平面圖 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z" />
+                                                        <path d="M12 8.5c1.3 1.4 2 2.4 2 3.5a2 2 0 1 1-4 0c0-1.1.7-2.1 2-3.5z" fill="currentColor" fillOpacity="0.25" />
+                                                    </svg>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 font-mono">
+                                                    MAP
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-purple-500 to-fuchsia-600 rounded-xl w-fit mb-3 shadow-lg shadow-purple-200 group-hover:scale-110 transition-transform">
-                                                {/* 消防點位平面圖 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6z" />
-                                                    <path d="M12 8.5c1.3 1.4 2 2.4 2 3.5a2 2 0 1 1-4 0c0-1.1.7-2.1 2-3.5z" fill="currentColor" fillOpacity="0.3" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('mapEditor')}</h3>
-                                            <p className="text-[11px] font-semibold text-purple-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('mapEditorDesc')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('mapEditor')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('mapEditorDesc')}</p>
                                         </button>
                                     );
 
@@ -2385,22 +2387,24 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <div
                                             key={cardId}
                                             onClick={onAddEquipment}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-emerald-50/90 to-teal-100/80 backdrop-blur-md p-4 text-left border border-emerald-200/80 shadow-md transition-all duration-300 hover:border-emerald-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98] cursor-pointer"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-emerald-500 hover:shadow-md active:scale-[0.99] cursor-pointer"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-green-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <PlusCircle className="w-24 h-24 text-emerald-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-emerald-600" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-emerald-50 border border-emerald-200/80 rounded-md w-fit text-emerald-600 shadow-xs group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 transition-colors">
+                                                    {/* 消防栓 / 設備建檔 + 加號 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <path d="M12 3v3M8 6h8v3a4 4 0 0 1-8 0V6z" />
+                                                        <path d="M7 10h10v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-7z" />
+                                                        <path d="M12 12v4M10 14h4" />
+                                                    </svg>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 font-mono">
+                                                    +NEW
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl w-fit mb-3 shadow-lg shadow-emerald-200 group-hover:scale-110 transition-transform">
-                                                {/* 消防栓 / 設備建檔 + 加號 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M12 3v3M8 6h8v3a4 4 0 0 1-8 0V6z" />
-                                                    <path d="M7 10h10v7a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-7z" />
-                                                    <path d="M12 12v4M10 14h4" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addEquipment')}</h3>
-                                            <p className="text-[11px] font-semibold text-emerald-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addEquipmentDesc')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addEquipment')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addEquipmentDesc')}</p>
                                         </div>
                                     );
 
@@ -2409,23 +2413,26 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={() => setIsHealthModalOpen(true)}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-pink-50/90 to-rose-100/80 backdrop-blur-md p-4 text-left border border-pink-200/80 shadow-md transition-all duration-300 hover:border-pink-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-rose-500 hover:shadow-md active:scale-[0.99]"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-pink-500 via-rose-400 to-red-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <Clock className="w-24 h-24 text-pink-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-rose-600" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-rose-50 border border-rose-200/80 rounded-md w-fit text-rose-600 shadow-xs group-hover:bg-rose-600 group-hover:text-white group-hover:border-rose-600 transition-colors">
+                                                    {/* 壓力表效期追蹤儀表 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <circle cx="12" cy="12" r="9" />
+                                                        <path d="M12 12l3.5-3.5" />
+                                                        <path d="M8 15.5a5 5 0 0 1 8 0" strokeOpacity="0.6" />
+                                                        <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+                                                    </svg>
+                                                </div>
+                                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-bold text-rose-700 font-mono tabular-nums">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                                    EXP
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-pink-500 to-rose-600 rounded-xl w-fit mb-3 shadow-lg shadow-pink-200 group-hover:scale-110 transition-transform">
-                                                {/* 壓力表效期追蹤儀表 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <circle cx="12" cy="12" r="9" />
-                                                    <path d="M12 12l3.5-3.5" />
-                                                    <path d="M8 15.5a5 5 0 0 1 8 0" strokeOpacity="0.6" />
-                                                    <circle cx="12" cy="12" r="1.2" fill="currentColor" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('healthIndicators')}</h3>
-                                            <p className="text-[11px] font-semibold text-rose-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{Object.keys(healthIndicators || {}).length} {t('indicatorCountSuffix')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('healthIndicators')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug tabular-nums" style={{ fontFamily: "'Outfit', sans-serif" }}>{Object.keys(healthIndicators || {}).length} {t('indicatorCountSuffix')}</p>
                                         </button>
                                     );
 
@@ -2434,21 +2441,23 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={onManageHierarchy}
-                                            className="group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-orange-50/90 to-amber-100/80 backdrop-blur-md p-4 text-left border border-orange-200/80 shadow-md transition-all duration-300 hover:border-orange-400 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98]"
+                                            className="group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border border-slate-300/90 shadow-sm transition-all duration-200 hover:border-orange-500 hover:shadow-md active:scale-[0.99]"
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <ListPlus className="w-24 h-24 text-orange-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-orange-500" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-orange-50 border border-orange-200/80 rounded-md w-fit text-orange-600 shadow-xs group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 transition-colors">
+                                                    {/* 消防器材分類標籤樹 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <path d="M4 6h7l2 2h7v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z" />
+                                                        <path d="M12 11c1 1.1 1.6 2 1.6 2.9a1.6 1.6 0 0 1-3.2 0c0-.9.6-1.8 1.6-2.9z" fill="currentColor" fillOpacity="0.25" />
+                                                    </svg>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 font-mono">
+                                                    TREE
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-orange-500 to-amber-600 rounded-xl w-fit mb-3 shadow-lg shadow-orange-200 group-hover:scale-110 transition-transform">
-                                                {/* 消防器材分類標籤樹 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M4 6h7l2 2h7v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6z" />
-                                                    <path d="M12 11c1 1.1 1.6 2 1.6 2.9a1.6 1.6 0 0 1-3.2 0c0-.9.6-1.8 1.6-2.9z" fill="currentColor" fillOpacity="0.3" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addNameList')}</h3>
-                                            <p className="text-[11px] font-semibold text-orange-900/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addNameListDescShort')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addNameList')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('addNameListDescShort')}</p>
                                         </button>
                                     );
 
@@ -2457,21 +2466,23 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <button
                                             key={cardId}
                                             onClick={() => setIsEquipmentExpanded(!isEquipmentExpanded)}
-                                            className={`group relative overflow-hidden rounded-2xl bg-gradient-to-br from-white/95 via-slate-100/90 to-slate-200/85 backdrop-blur-md p-4 text-left border shadow-md transition-all duration-300 hover:shadow-xl hover:-translate-y-1 active:scale-[0.98] ${isEquipmentExpanded ? 'border-slate-400 ring-2 ring-slate-200/80 shadow-lg' : 'border-slate-300/80 hover:border-slate-400'}`}
+                                            className={`group relative overflow-hidden rounded-lg bg-white/95 hover:bg-white p-4 pl-5 text-left border shadow-sm transition-all duration-200 hover:shadow-md active:scale-[0.99] ${isEquipmentExpanded ? 'border-slate-600 ring-2 ring-slate-300/60 shadow-md' : 'border-slate-300/90 hover:border-slate-500'}`}
                                         >
-                                            <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-slate-500 via-slate-400 to-blue-400" />
-                                            <div className="absolute top-0 right-0 p-4 opacity-[0.05] group-hover:opacity-10 transition-opacity pointer-events-none">
-                                                <PieChart className="w-24 h-24 text-slate-600 -mr-8 -mt-8 rotate-12" />
+                                            <div className="absolute inset-y-0 left-0 w-1.5 bg-slate-700" />
+                                            <div className="flex items-start justify-between mb-3">
+                                                <div className="p-2 bg-slate-100 border border-slate-200 rounded-md w-fit text-slate-700 shadow-xs group-hover:bg-slate-700 group-hover:text-white group-hover:border-slate-700 transition-colors">
+                                                    {/* 消防設備安全總覽盾牌圖表 */}
+                                                    <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <path d="M12 2l7 3v6c0 5-3.5 9-7 11-3.5-2-7-6-7-11V5l7-3z" />
+                                                        <path d="M9 14v-3M12 14V9M15 14v-2" />
+                                                    </svg>
+                                                </div>
+                                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 font-mono">
+                                                    STAT
+                                                </span>
                                             </div>
-                                            <div className="p-2.5 bg-gradient-to-br from-slate-600 to-slate-700 rounded-xl w-fit mb-3 shadow-lg shadow-slate-200 group-hover:scale-110 transition-transform">
-                                                {/* 消防設備安全總覽盾牌圖表 */}
-                                                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M12 2l7 3v6c0 5-3.5 9-7 11-3.5-2-7-6-7-11V5l7-3z" />
-                                                    <path d="M9 14v-3M12 14V9M15 14v-2" />
-                                                </svg>
-                                            </div>
-                                            <h3 className="font-bold text-slate-800 text-base mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('equipmentOverview')}</h3>
-                                            <p className="text-[11px] font-semibold text-slate-800/80 leading-tight tracking-tight" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('equipmentOverviewDesc')}</p>
+                                            <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('equipmentOverview')}</h3>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('equipmentOverviewDesc')}</p>
                                         </button>
                                     );
 
@@ -3153,14 +3164,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                     {
                         isHealthModalOpen && (
                             <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
-                                <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden transform transition-all scale-100 flex flex-col max-h-[85vh]">
+                                <div className="bg-slate-50 border border-slate-300 rounded-xl w-full max-w-lg shadow-2xl overflow-hidden transform transition-all scale-100 flex flex-col max-h-[85vh]">
                                     {/* Header */}
-                                    <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
-                                        <h3 className="font-bold text-lg text-slate-800 flex items-center">
-                                            <Clock className="w-5 h-5 mr-2 text-pink-500" />
+                                    <div className="p-5 border-b border-slate-200 flex justify-between items-center bg-white shrink-0">
+                                        <h3 className="font-extrabold text-lg text-slate-900 flex items-center gap-2.5 tracking-tight">
+                                            <span className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center">
+                                                <Clock className="w-4 h-4" />
+                                            </span>
                                             {t('healthIndicatorSettings')}
                                         </h3>
-                                        <button onClick={() => setIsHealthModalOpen(false)} className="p-1 hover:bg-slate-200 rounded-full transition-colors">
+                                        <button onClick={() => setIsHealthModalOpen(false)} className="p-1.5 hover:bg-slate-100 rounded-lg transition-colors">
                                             <X className="w-5 h-5 text-slate-500" />
                                         </button>
                                     </div>

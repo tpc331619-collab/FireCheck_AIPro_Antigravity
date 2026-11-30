@@ -356,7 +356,7 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
           ) : (
             <>
               {/* 篩選控制器 */}
-              <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-sm border border-slate-200/90 gap-6">
+              <div className="bg-white p-5 sm:p-6 rounded-lg shadow-sm border border-slate-300/90 border-l-[6px] border-l-teal-600 gap-6">
                 {/* Search Bar */}
                 <div className="mb-5 relative">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">

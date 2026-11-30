@@ -903,21 +903,22 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 <button
                                     key={map.id}
                                     onClick={() => handleMapSelect(map)}
-                                    className="bg-white rounded-2xl border border-slate-200 overflow-hidden hover:shadow-lg transition-all active:scale-95"
+                                    className="group relative bg-white rounded-lg border border-slate-300/90 overflow-hidden hover:border-blue-500 hover:shadow-md transition-all active:scale-[0.99] text-left"
                                 >
-                                    <div className="aspect-video bg-slate-100 relative">
+                                    <div className="absolute inset-y-0 left-0 w-1.5 bg-blue-600 z-10" />
+                                    <div className="aspect-video bg-slate-100 relative border-b border-slate-200">
                                         <img
                                             src={map.imageUrl}
                                             alt={map.name}
                                             className="w-full h-full object-contain"
                                         />
-                                        <div className="absolute top-2 right-2 bg-slate-700 text-white px-2 py-1 rounded-full text-xs font-bold">
+                                        <div className="absolute top-2 right-2 bg-slate-900/90 text-white px-2 py-0.5 rounded text-[11px] font-bold font-mono tabular-nums border border-slate-700">
                                             {map.markers.length}{t('markersCountSuffix')}
                                         </div>
                                     </div>
-                                    <div className="p-4">
-                                        <h3 className="font-bold text-slate-800">{map.name}</h3>
-                                        <p className="text-sm text-slate-500 mt-1">
+                                    <div className="p-4 pl-5">
+                                        <h3 className="font-extrabold text-slate-900 tracking-tight group-hover:text-blue-700 transition-colors">{map.name}</h3>
+                                        <p className="text-xs font-semibold text-slate-600 mt-1 tabular-nums">
                                             {t('updated')}: {new Date(map.updatedAt).toLocaleDateString()}
                                         </p>
                                     </div>

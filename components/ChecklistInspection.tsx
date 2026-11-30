@@ -708,28 +708,28 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
     return (
         <div className="flex flex-col h-full bg-gradient-to-br from-slate-200/90 via-slate-100 to-zinc-200/80 relative text-slate-800">
             {/* Header */}
-            <div className="bg-white/90 backdrop-blur-md shadow-sm border-b border-slate-300/70 sticky top-0 z-40">
-                <div className="h-1 w-full bg-gradient-to-r from-blue-600 via-indigo-500 to-cyan-400" />
+            <div className="bg-white/95 backdrop-blur-md shadow-sm border-b border-slate-300/80 sticky top-0 z-40">
                 <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3">
                     <button
                         onClick={onBack}
-                        className="relative z-50 p-2 -ml-2 text-slate-700 hover:bg-slate-200/60 rounded-full transition-colors w-11 h-11 flex items-center justify-center cursor-pointer"
+                        className="relative z-50 p-2 -ml-2 text-slate-700 hover:bg-slate-100 rounded-lg transition-colors w-10 h-10 flex items-center justify-center cursor-pointer"
                         aria-label="Back"
                     >
-                        <ArrowLeft className="w-6 h-6" />
+                        <ArrowLeft className="w-5 h-5" />
                     </button>
-                    <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-sm">
-                        <ClipboardCheck className="w-4 h-4 text-white" />
+                    <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200/80 text-blue-600 flex items-center justify-center">
+                        <ClipboardCheck className="w-4 h-4" />
                     </div>
                     <h1 className="font-extrabold text-lg text-slate-900 tracking-tight">{t('startInspection')}</h1>
                 </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
-                <div className="max-w-3xl mx-auto space-y-6">
+                <div className="max-w-3xl mx-auto space-y-5">
 
                     {/* Filter Section */}
-                    <div className="bg-gradient-to-br from-white via-slate-50/90 to-blue-50/75 p-5 rounded-2xl shadow-md border border-blue-200/70 border-t-4 border-t-blue-500 grid grid-cols-1 md:grid-cols-3 gap-6">
+                    <div className="relative overflow-hidden bg-white p-5 pl-6 rounded-lg shadow-sm border border-slate-300/90 grid grid-cols-1 md:grid-cols-3 gap-5">
+                        <div className="absolute inset-y-0 left-0 w-1.5 bg-blue-600" />
                         <div className="space-y-2">
                             <label className="text-xs font-bold text-slate-700 uppercase flex items-center tracking-wider">
                                 <MapPin className="w-3.5 h-3.5 mr-1.5 text-blue-600" /> {t('selectLocation')}
@@ -807,28 +807,26 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                                 return (
                                     <>
-                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-3.5">
                                             {/* 1. 需檢查 (PENDING) */}
                                             <div
                                                 onClick={() => setStatusFilter(prev => prev === 'PENDING' ? 'ALL' : 'PENDING')}
-                                                className={`p-3.5 sm:p-4 rounded-xl border text-center cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-95 relative ${statusFilter === 'PENDING'
-                                                        ? 'ring-2 ring-red-500 ring-offset-2 shadow-md scale-[1.02] border-red-500'
-                                                        : 'hover:border-red-400'
+                                                className={`p-3.5 pl-4 rounded-lg border border-l-[6px] text-left cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-[0.99] relative bg-white ${statusFilter === 'PENDING'
+                                                        ? 'ring-2 ring-red-500 ring-offset-1 shadow-md border-red-400'
+                                                        : 'border-slate-300/90 hover:border-red-400'
                                                     }`}
                                                 style={{
-                                                    backgroundColor: `${lightSettings?.red?.color || '#ef4444'}20`,
-                                                    borderColor: statusFilter === 'PENDING' ? (lightSettings?.red?.color || '#ef4444') : `${lightSettings?.red?.color || '#ef4444'}55`
+                                                    borderLeftColor: lightSettings?.red?.color || '#ef4444',
+                                                    backgroundColor: statusFilter === 'PENDING' ? `${lightSettings?.red?.color || '#ef4444'}14` : '#ffffff'
                                                 }}
                                                 title="點擊篩選需檢查設備（再點一次解除）"
                                             >
-                                                <div className="flex items-center justify-center gap-1.5 mb-1">
+                                                <div className="flex items-center justify-between gap-1.5 mb-1">
                                                     <p className="text-xs font-bold uppercase tracking-wider text-rose-700">{t('needInspection')}</p>
-                                                    {statusFilter === 'PENDING' && (
-                                                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                                                    )}
+                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'PENDING' ? 'bg-red-500 animate-pulse' : 'bg-red-400/70'}`} />
                                                 </div>
-                                                <p className="text-2xl font-black text-rose-700">{needInspectionCount}</p>
-                                                <p className="text-[10px] text-slate-600 mt-1 font-semibold">
+                                                <p className="text-2xl font-black text-slate-900 tabular-nums">{needInspectionCount}</p>
+                                                <p className="text-[11px] text-slate-600 mt-1 font-semibold">
                                                     {statusFilter === 'PENDING' ? '已套用篩選 (點擊解除)' : '點擊過濾此項'}
                                                 </p>
                                             </div>
@@ -836,25 +834,23 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                             {/* 2. 已完成 (COMPLETED_NORMAL) */}
                                             <div
                                                 onClick={() => setStatusFilter(prev => prev === 'COMPLETED_NORMAL' ? 'ALL' : 'COMPLETED_NORMAL')}
-                                                className={`p-3.5 sm:p-4 rounded-xl border text-center cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-95 relative ${statusFilter === 'COMPLETED_NORMAL'
-                                                        ? 'ring-2 ring-blue-500 ring-offset-2 shadow-md scale-[1.02] border-blue-500'
-                                                        : 'hover:border-blue-400'
+                                                className={`p-3.5 pl-4 rounded-lg border border-l-[6px] text-left cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-[0.99] relative bg-white ${statusFilter === 'COMPLETED_NORMAL'
+                                                        ? 'ring-2 ring-blue-500 ring-offset-1 shadow-md border-blue-400'
+                                                        : 'border-slate-300/90 hover:border-blue-400'
                                                     }`}
                                                 style={{
-                                                    backgroundColor: '#3b82f61a',
-                                                    borderColor: statusFilter === 'COMPLETED_NORMAL' ? '#3b82f6' : '#3b82f64d'
+                                                    borderLeftColor: '#3b82f6',
+                                                    backgroundColor: statusFilter === 'COMPLETED_NORMAL' ? '#3b82f612' : '#ffffff'
                                                 }}
                                                 title="點擊篩選已完成設備（再點一次解除）"
                                             >
-                                                <div className="flex items-center justify-center gap-1.5 mb-1">
+                                                <div className="flex items-center justify-between gap-1.5 mb-1">
                                                     <p className="text-xs font-bold uppercase tracking-wider text-blue-700">{t('completed')}</p>
-                                                    {statusFilter === 'COMPLETED_NORMAL' && (
-                                                        <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-                                                    )}
+                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'COMPLETED_NORMAL' ? 'bg-blue-500 animate-pulse' : 'bg-blue-400/70'}`} />
                                                 </div>
-                                                <p className="text-2xl font-black text-blue-700">{completedNormalCount}</p>
-                                                <div className="flex items-center justify-center gap-2 mt-1">
-                                                    <span className="text-[10px] text-slate-600 font-semibold">
+                                                <p className="text-2xl font-black text-slate-900 tabular-nums">{completedNormalCount}</p>
+                                                <div className="flex items-center justify-between gap-2 mt-1">
+                                                    <span className="text-[11px] text-slate-600 font-semibold">
                                                         {statusFilter === 'COMPLETED_NORMAL' ? '已套用篩選' : '點擊過濾'}
                                                     </span>
                                                     {completedNormalCount > 0 && (
@@ -864,7 +860,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                                                 e.stopPropagation();
                                                                 setShowCompletedModal(true);
                                                             }}
-                                                            className="text-[10px] text-blue-800 hover:text-blue-950 font-bold underline inline-flex items-center gap-0.5"
+                                                            className="text-[11px] text-blue-700 hover:text-blue-900 font-bold underline inline-flex items-center gap-0.5"
                                                             title="彈窗查看已完成細項"
                                                         >
                                                             <span>明細</span>
@@ -877,25 +873,23 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                             {/* 3. 異常 (ABNORMAL) */}
                                             <div
                                                 onClick={() => setStatusFilter(prev => prev === 'ABNORMAL' ? 'ALL' : 'ABNORMAL')}
-                                                className={`p-3.5 sm:p-4 rounded-xl border text-center cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-95 relative ${statusFilter === 'ABNORMAL'
-                                                        ? 'ring-2 ring-orange-500 ring-offset-2 shadow-md scale-[1.02] border-orange-500'
-                                                        : 'hover:border-orange-400'
+                                                className={`p-3.5 pl-4 rounded-lg border border-l-[6px] text-left cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-[0.99] relative bg-white ${statusFilter === 'ABNORMAL'
+                                                        ? 'ring-2 ring-orange-500 ring-offset-1 shadow-md border-orange-400'
+                                                        : 'border-slate-300/90 hover:border-orange-400'
                                                     }`}
                                                 style={{
-                                                    backgroundColor: `${lightSettings?.abnormal?.color || '#f97316'}20`,
-                                                    borderColor: statusFilter === 'ABNORMAL' ? (lightSettings?.abnormal?.color || '#f97316') : `${lightSettings?.abnormal?.color || '#f97316'}55`
+                                                    borderLeftColor: lightSettings?.abnormal?.color || '#f97316',
+                                                    backgroundColor: statusFilter === 'ABNORMAL' ? `${lightSettings?.abnormal?.color || '#f97316'}14` : '#ffffff'
                                                 }}
                                                 title="點擊篩選異常設備（再點一次解除）"
                                             >
-                                                <div className="flex items-center justify-center gap-1.5 mb-1">
+                                                <div className="flex items-center justify-between gap-1.5 mb-1">
                                                     <p className="text-xs font-bold uppercase tracking-wider text-orange-700">{t('abnormal')}</p>
-                                                    {statusFilter === 'ABNORMAL' && (
-                                                        <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-                                                    )}
+                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'ABNORMAL' ? 'bg-orange-500 animate-pulse' : 'bg-orange-400/70'}`} />
                                                 </div>
-                                                <p className="text-2xl font-black text-orange-700">{abnormalCount}</p>
-                                                <div className="flex items-center justify-center gap-2 mt-1">
-                                                    <span className="text-[10px] text-slate-600 font-semibold">
+                                                <p className="text-2xl font-black text-slate-900 tabular-nums">{abnormalCount}</p>
+                                                <div className="flex items-center justify-between gap-2 mt-1">
+                                                    <span className="text-[11px] text-slate-600 font-semibold">
                                                         {statusFilter === 'ABNORMAL' ? '已套用篩選' : '點擊過濾'}
                                                     </span>
                                                     {abnormalCount > 0 && (
@@ -905,7 +899,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                                                 e.stopPropagation();
                                                                 setShowAbnormalModal(true);
                                                             }}
-                                                            className="text-[10px] text-orange-800 hover:text-orange-950 font-bold underline inline-flex items-center gap-0.5"
+                                                            className="text-[11px] text-orange-700 hover:text-orange-900 font-bold underline inline-flex items-center gap-0.5"
                                                             title="彈窗查看異常細項"
                                                         >
                                                             <span>明細</span>
@@ -918,24 +912,22 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                             {/* 4. 不需檢查 (NOT_NEEDED) */}
                                             <div
                                                 onClick={() => setStatusFilter(prev => prev === 'NOT_NEEDED' ? 'ALL' : 'NOT_NEEDED')}
-                                                className={`p-3.5 sm:p-4 rounded-xl border text-center cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-95 relative ${statusFilter === 'NOT_NEEDED'
-                                                        ? 'ring-2 ring-emerald-600 ring-offset-2 shadow-md scale-[1.02] border-emerald-600'
-                                                        : 'hover:border-emerald-400'
+                                                className={`p-3.5 pl-4 rounded-lg border border-l-[6px] text-left cursor-pointer select-none transition-all shadow-sm hover:shadow-md active:scale-[0.99] relative bg-white ${statusFilter === 'NOT_NEEDED'
+                                                        ? 'ring-2 ring-emerald-600 ring-offset-1 shadow-md border-emerald-500'
+                                                        : 'border-slate-300/90 hover:border-emerald-400'
                                                     }`}
                                                 style={{
-                                                    backgroundColor: `${lightSettings?.green?.color || '#10b981'}20`,
-                                                    borderColor: statusFilter === 'NOT_NEEDED' ? (lightSettings?.green?.color || '#10b981') : `${lightSettings?.green?.color || '#10b981'}55`
+                                                    borderLeftColor: lightSettings?.green?.color || '#10b981',
+                                                    backgroundColor: statusFilter === 'NOT_NEEDED' ? `${lightSettings?.green?.color || '#10b981'}14` : '#ffffff'
                                                 }}
                                                 title="點擊篩選不需檢查設備（再點一次解除）"
                                             >
-                                                <div className="flex items-center justify-center gap-1.5 mb-1">
+                                                <div className="flex items-center justify-between gap-1.5 mb-1">
                                                     <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">{t('notNeeded')}</p>
-                                                    {statusFilter === 'NOT_NEEDED' && (
-                                                        <span className="w-2 h-2 rounded-full bg-emerald-600 animate-pulse" />
-                                                    )}
+                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'NOT_NEEDED' ? 'bg-emerald-600 animate-pulse' : 'bg-emerald-500/70'}`} />
                                                 </div>
-                                                <p className="text-2xl font-black text-emerald-800">{notNeededCount}</p>
-                                                <p className="text-[10px] text-slate-600 mt-1 font-semibold">
+                                                <p className="text-2xl font-black text-slate-900 tabular-nums">{notNeededCount}</p>
+                                                <p className="text-[11px] text-slate-600 mt-1 font-semibold">
                                                     {statusFilter === 'NOT_NEEDED' ? '已套用篩選 (點擊解除)' : '點擊過濾此項'}
                                                 </p>
                                             </div>
@@ -948,9 +940,10 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                     {/* Quick Search Section */}
                     {selectedSite && selectedBuilding && (
-                        <div className="bg-gradient-to-br from-white via-slate-50/90 to-indigo-50/75 p-5 rounded-2xl shadow-md border border-indigo-200/70 border-t-4 border-t-indigo-500 space-y-4">
-                            <h3 className="font-extrabold text-slate-800 flex items-center">
-                                <Search className="w-4 h-4 mr-2 text-blue-600" /> {t('quickSearchTitle')}
+                        <div className="relative overflow-hidden bg-white p-5 pl-6 rounded-lg shadow-sm border border-slate-300/90 space-y-4">
+                            <div className="absolute inset-y-0 left-0 w-1.5 bg-indigo-600" />
+                            <h3 className="font-extrabold text-slate-900 flex items-center">
+                                <Search className="w-4 h-4 mr-2 text-indigo-600" /> {t('quickSearchTitle')}
                             </h3>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
