@@ -374,7 +374,7 @@ export async function resetDemoSandbox(
             userId: currentUser.uid,
             organizationId: DEMO_ORG_ID,
             buildingName: label,
-            inspectorName: currentUser.displayName || '示範檢查員',
+            inspectorName: '示範檢查員 A',
             date: ts,
             overallStatus: 'Pass',
             archived: true,

@@ -2218,13 +2218,14 @@ return onSnapshot(q, (snapshot) => {
 },
 
   async saveSystemSettings(settings: SystemSettings): Promise < void> {
+    const cleanSettings = JSON.parse(JSON.stringify(settings)) as SystemSettings;
     const CACHE_KEY = 'system_settings_cache';
-    localStorage.setItem(CACHE_KEY, JSON.stringify(settings)); // Always save to cache
+    localStorage.setItem(CACHE_KEY, JSON.stringify(cleanSettings)); // Always save to cache
 
     if(this.isGuest || !db) return;
     try {
       const docRef = doc(db, 'settings', 'global_config');
-      await setDoc(docRef, settings);
+      await setDoc(docRef, cleanSettings, { merge: true });
     } catch(e) {
       console.error("Save system settings error", e);
       throw e;

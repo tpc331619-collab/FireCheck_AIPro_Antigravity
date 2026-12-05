@@ -2940,6 +2940,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                             visibleColumns={visibleColumns}
                                             systemSettings={systemSettings}
                                             isAdmin={isAdmin}
+                                            isGuest={user.isGuest}
                                             onDelete={handleDeleteReport}
                                         />
                                     </Suspense>

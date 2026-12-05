@@ -39,6 +39,7 @@ interface HistoryTableProps {
     columnOrder?: string[];
     systemSettings?: any;
     isAdmin?: boolean;
+    isGuest?: boolean;
 }
 
 const HistoryTable: React.FC<HistoryTableProps> = ({
@@ -50,9 +51,19 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
     visibleColumns,
     columnOrder = ['index', 'date', 'building', 'equipment', 'barcode', 'result', 'notes', 'inspector', 'actions'],
     systemSettings,
-    isAdmin
+    isAdmin,
+    isGuest
 }) => {
     const { t } = useLanguage();
+
+    // 訪客模式下自動去識別化遮罩檢查人員姓名，符合個資與資安規範
+    const formatInspectorName = (name?: string) => {
+        const trimmed = (name || '').trim();
+        if (!trimmed) return '未知';
+        if (!isGuest) return trimmed;
+        if (trimmed.length === 1) return '*';
+        return `${trimmed.slice(0, 1)}${'*'.repeat(Math.min(trimmed.length - 1, 3))}`;
+    };
 
     // Sorting State
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
@@ -289,7 +300,7 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
             );
             case 'result': return <td key={key} className="px-4 py-3.5">{renderStatusBadge(row)}</td>;
             case 'notes': return <td key={key} className="px-4 py-3.5 text-xs text-slate-700 font-semibold">{(row.notes || '').replace('[異常複檢 - 已修復]', '').trim() || '-'}</td>;
-            case 'inspector': return <td key={key} className="px-4 py-3.5 text-slate-800 font-semibold">{row.inspectorName || '未知'}</td>;
+            case 'inspector': return <td key={key} className="px-4 py-3.5 text-slate-800 font-semibold">{formatInspectorName(row.inspectorName)}</td>;
             case 'actions': return (
                 <td key={key} className="px-4 py-3.5 text-center">
                     <div className="flex items-center justify-center gap-2">
@@ -463,7 +474,7 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
                                         <label className="text-xs font-extrabold text-slate-500 flex items-center gap-1">
                                             <User className="w-3 h-3 text-teal-600" /> 檢查員
                                         </label>
-                                        <p className="text-sm font-semibold text-slate-800">{row.inspectorName || '-'}</p>
+                                        <p className="text-sm font-semibold text-slate-800">{row.inspectorName ? formatInspectorName(row.inspectorName) : '-'}</p>
                                     </div>
                                 )}
                             </div>
