@@ -2579,7 +2579,7 @@ try {
       orgId: null,
       role: 'user',
       name: user.displayName,
-      photoURL: user.photoURL || undefined,
+      ...(user.photoURL ? { photoURL: user.photoURL } : {}),
       requestedAt: Date.now(),
       updatedAt: Date.now()
     };
@@ -2645,6 +2645,54 @@ return onSnapshot(q, (snapshot: any) => {
 }, (error: any) => {
   console.error('[StorageService] Whitelist subscription error:', error);
 });
+  },
+
+  async addApprovedWhitelistEntry(
+    email: string,
+    name?: string,
+    role: 'admin' | 'user' = 'user',
+    orgId: string | null = null,
+    uid?: string,
+    initialPassword?: string
+  ): Promise<void> {
+    if (!db) return;
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) throw new Error('請輸入有效的 Email');
+
+    const now = Date.now();
+    const docRef = doc(db, 'whitelist', normalizedEmail);
+    const displayName = (name && name.trim()) || normalizedEmail.split('@')[0];
+
+    const entry: WhitelistEntry = {
+      email: normalizedEmail,
+      ...(uid ? { uid } : {}),
+      ...(initialPassword ? { initialPassword } : {}),
+      status: 'approved',
+      orgId: orgId || null,
+      role,
+      name: displayName,
+      requestedAt: now,
+      updatedAt: now,
+    };
+    await setDoc(docRef, entry, { merge: true });
+
+    if (orgId) {
+      try {
+        await this.addOrganizationMember(
+          {
+            organizationId: orgId,
+            userId: uid || normalizedEmail,
+            userEmail: normalizedEmail,
+            userName: displayName,
+            role: role === 'admin' ? 'admin' : 'member',
+            joinedAt: now,
+          },
+          true
+        );
+      } catch (e) {
+        console.warn('[StorageService] Auto-add member failed during manual whitelist add', e);
+      }
+    }
   },
 
   async updateWhitelistEntry(email: string, updates: Partial<WhitelistEntry>, skipSync = false): Promise < void> {
@@ -2857,4 +2905,5 @@ export interface WhitelistEntry {
   updatedAt: number;
   allowCreateOrg?: boolean;
   allowPersonalWorkspace?: boolean;
+  initialPassword?: string;
 }

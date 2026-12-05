@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { StorageService, WhitelistEntry } from '../services/storageService';
 import { Organization, OrganizationRole, SystemSettings } from '../types';
-import { ShieldCheck, User, Users, Check, X, Search, RefreshCw, LogOut, Clock, Building, Building2, Trash2, ChevronRight, Info, Settings, QrCode } from 'lucide-react';
+import { ShieldCheck, User, Users, Check, X, Search, RefreshCw, LogOut, Clock, Building, Building2, Trash2, ChevronRight, Info, Settings, QrCode, RotateCcw, Download, UserPlus, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import GuestShareModal from './GuestShareModal';
+import { DEMO_ORG_ID, DEMO_ORG_NAME, downloadDemoQrCode, resetDemoSandbox } from '../utils/demoSeeder';
+import { createAuthUserWithoutSignOut } from '../services/firebase';
 
 
 interface AdminDashboardProps {
@@ -40,7 +42,73 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
     const [expandedEmails, setExpandedEmails] = useState<Set<string>>(new Set());
     const [systemSettings, setSystemSettings] = useState<SystemSettings>({ allowGuestView: false });
     const [isGuestShareOpen, setIsGuestShareOpen] = useState(false);
+    const [isResettingDemo, setIsResettingDemo] = useState(false);
+    const [demoStatusMsg, setDemoStatusMsg] = useState<string>('');
+    const [showAddWhitelist, setShowAddWhitelist] = useState(false);
+    const [newWhitelistEmail, setNewWhitelistEmail] = useState('');
+    const [newWhitelistPassword, setNewWhitelistPassword] = useState('');
+    const [newWhitelistName, setNewWhitelistName] = useState('');
+    const [newWhitelistOrgId, setNewWhitelistOrgId] = useState<string>(DEMO_ORG_ID);
+    const [isAddingWhitelist, setIsAddingWhitelist] = useState(false);
+    const [revealedPasswordEmails, setRevealedPasswordEmails] = useState<Set<string>>(new Set());
     const initialLoadRef = React.useRef(true);
+
+    const handleManualAddWhitelist = async (e: React.FormEvent) => {
+        e.preventDefault();
+        const trimmed = newWhitelistEmail.trim().toLowerCase();
+        if (!trimmed || !trimmed.includes('@')) {
+            alert('請輸入正確的 Email 格式');
+            return;
+        }
+        if (newWhitelistPassword && newWhitelistPassword.length < 6) {
+            alert('密碼至少需要 6 個字元（若帳號已存在可留空）');
+            return;
+        }
+        setIsAddingWhitelist(true);
+        try {
+            let createdUid: string | undefined;
+            if (newWhitelistPassword) {
+                createdUid = await createAuthUserWithoutSignOut(trimmed, newWhitelistPassword);
+            }
+            const targetOrg = organizations.some(o => o.id === newWhitelistOrgId) ? newWhitelistOrgId : (newWhitelistOrgId || null);
+            await StorageService.addApprovedWhitelistEntry(trimmed, newWhitelistName, 'user', targetOrg, createdUid, newWhitelistPassword || undefined);
+            setNewWhitelistEmail('');
+            setNewWhitelistPassword('');
+            setNewWhitelistName('');
+            setShowAddWhitelist(false);
+            await loadData();
+        } catch (err: any) {
+            console.error('Manual add whitelist failed:', err);
+            if (err?.code === 'auth/email-already-in-use') {
+                alert('此 Email 已存在於 Firebase 帳號中，請將密碼欄位留空後再按「確認核准」即可直接加入白名單。');
+            } else {
+                alert(`新增失敗：${err?.message || '請稍後再試'}`);
+            }
+        } finally {
+            setIsAddingWhitelist(false);
+        }
+    };
+
+    const handleResetDemoSandbox = async () => {
+        if (!window.confirm(`確定要初始化 / 重置「${DEMO_ORG_NAME}」的評審測試資料嗎？\n（此操作僅影響獨立 Demo 組織，不會動到任何正式場域資料）`)) {
+            return;
+        }
+        setIsResettingDemo(true);
+        setDemoStatusMsg('');
+        try {
+            const res = await resetDemoSandbox({
+                uid: currentUser.uid,
+                email: currentUser.email,
+            }, DEMO_ORG_ID);
+            await loadData();
+            setDemoStatusMsg(`✅ 已重置完成！共建立 ${res.equipmentCount} 具設備（含 4 紅燈待檢）、${res.abnormalPendingCount} 筆待複檢異常、${res.mapCount} 張示範平面圖與跨月歷史報表。`);
+        } catch (err: any) {
+            console.error('Demo sandbox reset failed:', err);
+            setDemoStatusMsg(`❌ 重置失敗：${err?.message || '請確認權限'}`);
+        } finally {
+            setIsResettingDemo(false);
+        }
+    };
 
     const toggleExpand = (email: string) => {
         setExpandedEmails(prev => {
@@ -312,15 +380,94 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                 ))}
                             </div>
 
-                            <button
-                                onClick={loadData}
-                                className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200/90 rounded-xl text-xs font-bold text-slate-600 hover:text-blue-600 hover:border-blue-200 transition-colors shadow-2xs active:scale-95"
-                                title={t('refresh') || "重新整理"}
-                            >
-                                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-                                <span className="hidden sm:inline">重新整理</span>
-                            </button>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAddWhitelist(v => !v)}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs active:scale-95"
+                                >
+                                    <UserPlus className="w-3.5 h-3.5" />
+                                    <span>手動新增白名單</span>
+                                </button>
+                                <button
+                                    onClick={loadData}
+                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200/90 rounded-xl text-xs font-bold text-slate-600 hover:text-blue-600 hover:border-blue-200 transition-colors shadow-2xs active:scale-95"
+                                    title={t('refresh') || "重新整理"}
+                                >
+                                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+                                    <span className="hidden sm:inline">重新整理</span>
+                                </button>
+                            </div>
                         </div>
+                    )}
+
+                    {/* Manual Add Whitelist Inline Panel */}
+                    {filterStatus !== 'settings' && showAddWhitelist && (
+                        <form
+                            onSubmit={handleManualAddWhitelist}
+                            className="bg-white rounded-xl p-4 border border-blue-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-end gap-3 animate-in fade-in duration-150"
+                        >
+                            <div className="flex-1 min-w-0">
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">帳號 Email（自動設為已核准）</label>
+                                <input
+                                    type="email"
+                                    required
+                                    value={newWhitelistEmail}
+                                    onChange={(e) => setNewWhitelistEmail(e.target.value)}
+                                    placeholder="例如 demomode03@gmail.com"
+                                    className="w-full px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                            <div className="sm:w-40">
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">登入密碼（選填，≥6碼）</label>
+                                <input
+                                    type="text"
+                                    value={newWhitelistPassword}
+                                    onChange={(e) => setNewWhitelistPassword(e.target.value)}
+                                    placeholder="留空則僅開白名單"
+                                    className="w-full px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                            <div className="sm:w-32">
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">顯示名稱（選填）</label>
+                                <input
+                                    type="text"
+                                    value={newWhitelistName}
+                                    onChange={(e) => setNewWhitelistName(e.target.value)}
+                                    placeholder="Demo 評審"
+                                    className="w-full px-3 py-2 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                            <div className="sm:w-52">
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">指派組織</label>
+                                <select
+                                    value={newWhitelistOrgId}
+                                    onChange={(e) => setNewWhitelistOrgId(e.target.value)}
+                                    className="w-full px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
+                                >
+                                    <option value="">不指定組織</option>
+                                    {organizations.map(org => (
+                                        <option key={org.id} value={org.id}>{org.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="submit"
+                                    disabled={isAddingWhitelist}
+                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50"
+                                >
+                                    {isAddingWhitelist ? '新增中...' : '確認核准'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setShowAddWhitelist(false)}
+                                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-bold rounded-lg transition-colors"
+                                >
+                                    取消
+                                </button>
+                            </div>
+                        </form>
                     )}
 
                 {filterStatus === 'settings' ? (
@@ -394,6 +541,60 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                 )}
                             </div>
                         </div>
+
+                        {/* 評審 Demo 體驗環境（獨立沙盒） */}
+                        <div className="mt-6 pt-6 border-t border-slate-200">
+                            <div className="bg-slate-50 rounded-xl p-5 border border-slate-300/90 border-l-[6px] border-l-indigo-600 flex flex-col gap-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                                            <span>評審 Demo 體驗環境（獨立沙盒）</span>
+                                            <span className="px-2 py-0.5 text-[10px] font-bold rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                安全隔離
+                                            </span>
+                                        </h3>
+                                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                                            只針對獨立組織「{DEMO_ORG_NAME}」初始化或重置示範資料（12 具設備含紅/黃/綠燈、2 筆待複檢異常、1 張平面圖、跨月報表），<strong>絕對不會影響正式場域資料</strong>。
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleResetDemoSandbox}
+                                        disabled={isResettingDemo}
+                                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
+                                    >
+                                        <RotateCcw className={`w-4 h-4 ${isResettingDemo ? 'animate-spin' : ''}`} />
+                                        <span>{isResettingDemo ? '初始化中...' : '一鍵初始化 / 重置 Demo 資料'}</span>
+                                    </button>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">
+                                    <span className="text-xs font-bold text-slate-700 mr-1">無鏡頭桌機評審測試用 QR 圖檔：</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => downloadDemoQrCode('DN42')}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold transition-colors"
+                                    >
+                                        <Download className="w-3.5 h-3.5 text-indigo-600" />
+                                        下載 DN42 QR Code
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => downloadDemoQrCode('DN23')}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-lg text-xs font-bold transition-colors"
+                                    >
+                                        <Download className="w-3.5 h-3.5 text-indigo-600" />
+                                        下載 DN23 QR Code
+                                    </button>
+                                </div>
+
+                                {demoStatusMsg && (
+                                    <div className="text-xs font-semibold px-3 py-2 rounded-lg bg-white border border-slate-200 text-slate-800">
+                                        {demoStatusMsg}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
                     </div>
                 ) : (
                     /* User List - Mobile Cards & Desktop Table */
@@ -453,6 +654,31 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                             <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5" title={user.email}>
                                                                 {user.email}
                                                             </div>
+                                                            {user.initialPassword && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        setRevealedPasswordEmails(prev => {
+                                                                            const next = new Set(prev);
+                                                                            if (next.has(user.email)) next.delete(user.email);
+                                                                            else next.add(user.email);
+                                                                            return next;
+                                                                        });
+                                                                    }}
+                                                                    className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 border border-slate-200 text-[10px] font-mono font-semibold text-slate-700 transition-colors"
+                                                                    title="點擊顯示 / 隱藏手動建立的初始密碼"
+                                                                >
+                                                                    <KeyRound className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                                                                    <span>
+                                                                        {revealedPasswordEmails.has(user.email) ? user.initialPassword : '••••••'}
+                                                                    </span>
+                                                                    {revealedPasswordEmails.has(user.email) ? (
+                                                                        <EyeOff className="w-2.5 h-2.5 text-slate-500 shrink-0" />
+                                                                    ) : (
+                                                                        <Eye className="w-2.5 h-2.5 text-slate-500 shrink-0" />
+                                                                    )}
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     </div>
                                                 </td>

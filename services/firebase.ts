@@ -1,7 +1,7 @@
 
 import { initializeApp, getApps } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getAuth, GoogleAuthProvider, createUserWithEmailAndPassword } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
@@ -55,6 +55,23 @@ try {
   }
 } catch (error) {
   console.warn("Firebase initialization failed. App will fallback to Guest/LocalStorage mode.", error);
+}
+
+/**
+ * 使用獨立的次要 Firebase App 建立新帳號，避免覆蓋或登出目前管理員的登入狀態
+ */
+export async function createAuthUserWithoutSignOut(email: string, password: string): Promise<string> {
+  const existing = getApps().find((a) => a.name === 'admin-user-creator');
+  const secondaryApp = existing || initializeApp(firebaseConfig, 'admin-user-creator');
+  const secondaryAuth = getAuth(secondaryApp);
+  const cred = await createUserWithEmailAndPassword(secondaryAuth, email, password);
+  const uid = cred.user.uid;
+  try {
+    await secondaryAuth.signOut();
+  } catch {
+    // ignore secondary signOut error
+  }
+  return uid;
 }
 
 export { auth, db, storage, googleProvider };

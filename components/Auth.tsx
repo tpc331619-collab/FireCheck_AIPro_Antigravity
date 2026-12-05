@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { auth, googleProvider } from '../services/firebase';
-import { signInWithPopup, signInAnonymously } from 'firebase/auth';
-import { ShieldCheck, User, AlertCircle, Zap, Shield, ChevronRight } from 'lucide-react';
+import { signInWithPopup, signInAnonymously, signInWithEmailAndPassword } from 'firebase/auth';
+import { ShieldCheck, User, AlertCircle, Zap, Shield, ChevronRight, Mail, Lock, Eye, EyeOff } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 interface AuthProps {
@@ -18,6 +18,9 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
   const { t } = useLanguage();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const autoGuestTriggeredRef = useRef(false);
 
   const handleGuestLogin = async () => {
@@ -88,6 +91,44 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
         setError('Google 登入尚未在 Firebase Console 啟用。');
       } else {
         setError(`Google 登入失敗: ${err.message || '未知錯誤'}`);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!auth) {
+      setError('Firebase 配置缺失，無法登入。');
+      return;
+    }
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('請輸入帳號（Email）與密碼。');
+      return;
+    }
+
+    setError('');
+    try {
+      setLoading(true);
+      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+    } catch (err: any) {
+      console.error('Email Auth Error:', err);
+      if (
+        err.code === 'auth/invalid-credential' ||
+        err.code === 'auth/wrong-password' ||
+        err.code === 'auth/user-not-found'
+      ) {
+        setError('帳號或密碼錯誤，請確認後再試。');
+      } else if (err.code === 'auth/invalid-email') {
+        setError('Email 格式不正確。');
+      } else if (err.code === 'auth/too-many-requests') {
+        setError('嘗試次數過多，請稍後再試。');
+      } else if (err.code === 'auth/operation-not-allowed') {
+        setError('尚未在 Firebase Console 啟用「電子郵件/密碼」登入。');
+      } else {
+        setError(`登入失敗: ${err.message || '未知錯誤'}`);
       }
     } finally {
       setLoading(false);
@@ -213,6 +254,58 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
           )}
 
           <div className="space-y-4">
+            {/* Email / Password Login (Direct Demo / Reviewer Login without Google 2FA) */}
+            <form onSubmit={handleEmailLogin} className="space-y-3">
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="帳號 (Email)"
+                  autoComplete="username"
+                  disabled={loading}
+                  className="w-full pl-10 pr-4 py-3 bg-white/5 border border-white/10 focus:border-red-500/70 focus:bg-white/10 rounded-lg text-sm text-white placeholder-slate-400 focus:outline-none transition-all disabled:opacity-50"
+                />
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="密碼"
+                  autoComplete="current-password"
+                  disabled={loading}
+                  className="w-full pl-10 pr-10 py-3 bg-white/5 border border-white/10 focus:border-red-500/70 focus:bg-white/10 rounded-lg text-sm text-white placeholder-slate-400 focus:outline-none transition-all disabled:opacity-50"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(v => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 transition-colors"
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-3 px-4 bg-gradient-to-r from-red-600 to-orange-600 hover:from-red-500 hover:to-orange-500 text-white font-bold rounded-lg shadow-lg shadow-red-900/30 transition-all active:scale-[0.98] disabled:opacity-50"
+              >
+                {loading ? '登入中...' : '帳號密碼登入'}
+              </button>
+            </form>
+
+            <div className="relative py-1">
+              <div className="absolute inset-0 flex items-center">
+                <div className="w-full border-t border-white/10"></div>
+              </div>
+              <div className="relative flex justify-center">
+                <span className="px-3 bg-slate-900/70 backdrop-blur-xl text-[10px] font-bold text-slate-400 uppercase tracking-widest rounded-full">或</span>
+              </div>
+            </div>
+
             <button
               onClick={handleGoogleLogin}
               disabled={loading}

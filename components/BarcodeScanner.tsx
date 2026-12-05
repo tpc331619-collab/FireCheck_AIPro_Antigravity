@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { X, Camera, AlertCircle, Zap, ZapOff } from 'lucide-react';
+import { X, Camera, AlertCircle, Zap, ZapOff, ImagePlus } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 interface BarcodeScannerProps {
@@ -12,7 +12,10 @@ interface BarcodeScannerProps {
 const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose, onManualInput }) => {
     const { t } = useLanguage();
     const scannerRef = useRef<Html5Qrcode | null>(null);
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
     const [error, setError] = useState<string>('');
+    const [fileError, setFileError] = useState<string>('');
+    const [isDecodingFile, setIsDecodingFile] = useState(false);
     const [isScanning, setIsScanning] = useState(false);
     const [hasTorch, setHasTorch] = useState(false);
     const [isTorchOn, setIsTorchOn] = useState(false);
@@ -138,6 +141,31 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose,
         }
     };
 
+    const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+
+        setIsDecodingFile(true);
+        setFileError('');
+        try {
+            const fileScanner = new Html5Qrcode('qr-file-reader');
+            const decodedText = await fileScanner.scanFile(file, false);
+            try {
+                fileScanner.clear();
+            } catch {
+                // ignore cleanup error
+            }
+            stopScanner();
+            onScanSuccess(decodedText);
+        } catch (err) {
+            console.error('File QR scan failed:', err);
+            setFileError('無法辨識圖片中的 QR Code 或條碼，請確認圖片清晰度');
+        } finally {
+            setIsDecodingFile(false);
+        }
+    };
+
     return (
         <div
             className="fixed inset-0 bg-slate-900/90 z-[110] flex items-center justify-center p-4 backdrop-blur-sm"
@@ -163,16 +191,35 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose,
 
                 {/* Scanner Area */}
                 <div className="p-0 sm:p-4">
+                    <div id="qr-file-reader" className="hidden" />
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleFileUpload}
+                        className="hidden"
+                    />
                     {error ? (
                         <div className="m-4 bg-red-50 border border-red-200 rounded-xl p-6 text-center">
                             <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
                             <p className="text-red-700 font-medium">{error}</p>
-                            <button
-                                onClick={handleClose}
-                                className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
-                            >
-                                {t('close')}
-                            </button>
+                            <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    disabled={isDecodingFile}
+                                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+                                >
+                                    <ImagePlus className="w-4 h-4" />
+                                    {isDecodingFile ? '辨識中...' : '上傳 QR / 條碼圖片掃描'}
+                                </button>
+                                <button
+                                    onClick={handleClose}
+                                    className="w-full sm:w-auto px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                                >
+                                    {t('close')}
+                                </button>
+                            </div>
                         </div>
                     ) : (
                         <>
@@ -212,10 +259,24 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose,
                             </p>
                         </>
                     )}
+                    {fileError && (
+                        <p className="mx-4 mb-2 text-xs text-red-600 font-semibold text-center bg-red-50 border border-red-200 rounded-lg py-1.5 px-3">
+                            {fileError}
+                        </p>
+                    )}
                 </div>
 
                 {/* Footer */}
                 <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-2">
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={isDecodingFile}
+                        className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                        <ImagePlus className="w-4 h-4" />
+                        <span>{isDecodingFile ? '辨識圖片中...' : '上傳 QR / 條碼圖片掃描（無鏡頭桌機適用）'}</span>
+                    </button>
                     <button
                         onClick={handleManualInput}
                         className="w-full py-3 bg-slate-600 text-white font-bold rounded-lg hover:bg-slate-700 transition-colors"
