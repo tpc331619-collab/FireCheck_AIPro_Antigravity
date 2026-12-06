@@ -3,7 +3,12 @@ import { initializeApp, getApps } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, createUserWithEmailAndPassword } from 'firebase/auth';
 import type { Auth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager
+} from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import type { FirebaseStorage } from 'firebase/storage';
@@ -36,7 +41,16 @@ try {
   // Initialize services using modular functions to avoid "no exported member" errors
   if (app) {
     auth = getAuth(app);
-    db = getFirestore(app);
+    // 離線持久化：斷網寫入存入 IndexedDB，重開 App 仍保留，恢復連線自動補傳
+    try {
+      db = initializeFirestore(app, {
+        localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+      });
+    } catch (err) {
+      // HMR 重複初始化或瀏覽器不支援 IndexedDB（如部分無痕模式）時退回記憶體快取
+      console.warn('[Firebase] Persistent cache unavailable, fallback to memory cache:', err);
+      db = getFirestore(app);
+    }
     storage = getStorage(app);
     googleProvider = new GoogleAuthProvider();
     // Force account selection on every login

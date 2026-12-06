@@ -34,6 +34,19 @@ export const StorageService = {
   async _trackOperation<T>(promise: Promise<T>): Promise<T> {
     this._pendingCount++;
     this._notifyListeners();
+
+    // 離線時 Firestore 寫入會先落地 IndexedDB，但 Promise 要等連線後才 resolve。
+    // 不等待 → UI 立即完成；背景持續追蹤待同步筆數，恢復連線後自動補傳。
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      promise
+        .catch((e) => console.error('[StorageService] Offline queued write failed:', e))
+        .finally(() => {
+          this._pendingCount = Math.max(0, this._pendingCount - 1);
+          this._notifyListeners();
+        });
+      return undefined as T;
+    }
+
     try {
       const result = await promise;
       return result;
@@ -550,7 +563,9 @@ export const StorageService = {
   return localId;
 } else {
   try {
-    const docRef = await this._trackOperation(addDoc(collection(db!, DB_COLLECTION), newDef));
+    // 先在本地產生 ID，離線時也能立即取得
+    const docRef = doc(collection(db!, DB_COLLECTION));
+    await this._trackOperation(setDoc(docRef, newDef));
     return docRef.id;
   } catch (e) {
     console.error("Equipment save error", e);
@@ -1512,16 +1527,17 @@ return addedCount;
       // Update existing
       const docId = snapshot.docs[0].id;
       const docRef = doc(db, 'abnormalRecords', docId);
-      await updateDoc(docRef, { ...newRecord, updatedAt: Date.now() });
+      await this._trackOperation(updateDoc(docRef, { ...newRecord, updatedAt: Date.now() }));
       return docId;
     } else {
-      // Create new
-      const docRef = await addDoc(collection(db, 'abnormalRecords'), {
+      // Create new（本地先產生 ID，離線可立即返回）
+      const docRef = doc(collection(db, 'abnormalRecords'));
+      await this._trackOperation(setDoc(docRef, {
         ...newRecord,
         status: 'pending',
         createdAt: Date.now(),
         updatedAt: Date.now()
-      });
+      }));
       return docRef.id;
     }
   } catch (e) {
@@ -1904,7 +1920,7 @@ let unsubscribe: () => void = () => { };
     } else {
       try {
         const recordRef = doc(db, 'abnormalRecords', id);
-        await updateDoc(recordRef, data);
+        await this._trackOperation(updateDoc(recordRef, data));
       } catch (e) {
         console.error("Abnormal record update error", e);
         throw e;
