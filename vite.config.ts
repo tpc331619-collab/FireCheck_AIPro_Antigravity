@@ -26,15 +26,23 @@ function getGitUpdateTime(): string {
   return formatTW(new Date());
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   define: {
     __APP_UPDATE_TIME__: JSON.stringify(getGitUpdateTime()),
   },
   server: {
     port: 3000,
     host: '0.0.0.0',
+    headers: {
+      // 允許 Google 登入彈窗與主頁互通，減少 Firebase Auth 的 COOP window.closed 警告
+      'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+    },
   },
   plugins: [react()],
+  // 正式版移除除錯訊息（保留 console.error / console.warn 供排錯）；開發模式不影響
+  esbuild: command === 'build'
+    ? { pure: ['console.log', 'console.info', 'console.debug'], drop: ['debugger'] }
+    : undefined,
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '.'),
@@ -53,4 +61,4 @@ export default defineConfig({
       }
     }
   }
-});
+}));
