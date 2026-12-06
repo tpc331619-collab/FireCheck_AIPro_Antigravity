@@ -396,6 +396,71 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [isHealthExpanded, setIsHealthExpanded] = useState(false);
 
     // Dynamic Inspection Progress Stats for "開始檢查" card
+    const quickSearchSuggestions = React.useMemo(() => {
+        const q = searchTerm.trim().toUpperCase();
+        if (!q || equipment.length === 0) return [];
+        const matched = equipment.filter(d =>
+            d.barcode?.toUpperCase().includes(q) ||
+            d.name?.toUpperCase().includes(q)
+        );
+        return matched
+            .sort((a, b) => {
+                const aExact = a.barcode?.toUpperCase() === q ? 0 : 1;
+                const bExact = b.barcode?.toUpperCase() === q ? 0 : 1;
+                if (aExact !== bExact) return aExact - bExact;
+                const aStarts = a.barcode?.toUpperCase().startsWith(q) ? 0 : 1;
+                const bStarts = b.barcode?.toUpperCase().startsWith(q) ? 0 : 1;
+                return aStarts - bStarts;
+            })
+            .slice(0, 6);
+    }, [equipment, searchTerm]);
+
+    const handleQuickSearchSubmit = async (rawCode: string, fromScannerModal = false) => {
+        const code = rawCode.trim();
+        if (!code) return;
+        const upper = code.toUpperCase();
+        setIsQuickSearchFocused(false);
+
+        const definitions = equipment.length > 0
+            ? equipment
+            : await StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId);
+        const exactMatch = definitions.find(d => d.barcode?.toUpperCase() === upper);
+        const matches = definitions.filter(
+            d => d.barcode?.toUpperCase() === upper || d.name?.toUpperCase().includes(upper)
+        );
+
+        if (exactMatch || matches.length === 1) {
+            setPassportEquipment(exactMatch || matches[0]);
+            return;
+        }
+        if (matches.length > 1) {
+            setSearchParams({ q: code }, { replace: true });
+            return;
+        }
+
+        const showNotFound = () => {
+            setAlertConfig({
+                isOpen: true,
+                title: t('searchFailed') || '搜尋失敗',
+                message: `找不到設備編號「${code}」\n\n請確認:\n1. 設備編號是否正確\n2. 設備是否屬於目前選擇的場所和建築物`,
+                onConfirm: () => {
+                    setIsSearchActive(false);
+                    setSearchTerm('');
+                    setAlertConfig(null);
+                    setTimeout(() => {
+                        setSearchParams({}, { replace: true });
+                    }, 50);
+                }
+            });
+        };
+
+        if (fromScannerModal) {
+            setTimeout(showNotFound, 100);
+        } else {
+            showNotFound();
+        }
+    };
+
     const inspectionProgress = React.useMemo(() => {
         if (equipment.length === 0) {
             return { pendingCount: 0, completedCount: 0, rate: 100 };
@@ -441,6 +506,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     const [isInspectionModeOpen, setIsInspectionModeOpen] = useState(false);
     const [isQuickScanOpen, setIsQuickScanOpen] = useState(false);
+    const [isQuickSearchFocused, setIsQuickSearchFocused] = useState(false);
     const [isAddEquipmentModeOpen, setIsAddEquipmentModeOpen] = useState(false);
     // const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false); // Moved to top
     const [isMapViewInspectionOpen, setIsMapViewInspectionOpen] = useState(false);
@@ -1902,38 +1968,19 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 </div>
                                 <input
                                     type="text"
-                                    className="block w-full pl-9 pr-12 py-2 border border-slate-200/90 bg-white/95 rounded-lg text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 focus:border-cyan-400 text-base sm:text-sm font-medium transition-all shadow-sm uppercase"
+                                    className="block w-full pl-9 pr-28 py-2 border border-slate-200/90 bg-white/95 rounded-lg text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 focus:border-cyan-400 text-base sm:text-sm font-medium transition-all shadow-sm uppercase"
                                     placeholder={t('quickSearchPlaceholder')}
                                     style={{ fontSize: '16px', textTransform: 'uppercase' }}
                                     value={searchTerm}
-                                    onChange={(e) => setSearchTerm(e.target.value.toUpperCase())}
-                                    onKeyDown={async (e) => {
+                                    onFocus={() => setIsQuickSearchFocused(true)}
+                                    onBlur={() => setTimeout(() => setIsQuickSearchFocused(false), 180)}
+                                    onChange={(e) => {
+                                        setSearchTerm(e.target.value.toUpperCase());
+                                        setIsQuickSearchFocused(true);
+                                    }}
+                                    onKeyDown={(e) => {
                                         if (e.key === 'Enter' && searchTerm.trim()) {
-                                            const code = searchTerm.trim();
-                                            const definitions = await StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId);
-                                            const exactMatch = definitions.find(d => d.barcode?.toUpperCase() === code.toUpperCase());
-                                            const matches = definitions.filter(d => d.barcode?.toUpperCase() === code.toUpperCase() || d.name.toUpperCase().includes(code.toUpperCase()));
-
-                                            if (exactMatch || matches.length === 1) {
-                                                setPassportEquipment(exactMatch || matches[0]);
-                                            } else if (matches.length > 1) {
-                                                setSearchParams({ q: code }, { replace: true });
-                                            } else {
-                                                // Ensure any potential overlays are considered if this was triggered in a way that might conflict
-                                                setAlertConfig({
-                                                    isOpen: true,
-                                                    title: t('searchFailed') || '搜尋失敗',
-                                                    message: `找不到設備編號「${code}」\n\n請確認:\n1. 設備編號是否正確\n2. 設備是否屬於目前選擇的場所和建築物`,
-                                                    onConfirm: () => {
-                                                        setIsSearchActive(false);
-                                                        setSearchTerm('');
-                                                        setAlertConfig(null);
-                                                        setTimeout(() => {
-                                                            setSearchParams({}, { replace: true });
-                                                        }, 50);
-                                                    }
-                                                });
-                                            }
+                                            handleQuickSearchSubmit(searchTerm);
                                         }
                                     }}
                                 />
@@ -1946,19 +1993,83 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     />
                                 </div>
 
-                                <button
-                                    onClick={() => setIsQuickScanOpen(true)}
-                                    title="開啟相機掃描條碼"
-                                    className="absolute inset-y-0 right-0 pr-1.5 flex items-center z-20"
-                                >
-                                    <div className="relative p-1.5 bg-slate-800 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded-md transition-colors overflow-hidden shadow-sm">
-                                        <ScanLine className="h-4 w-4 relative z-10" />
-                                        <span
-                                            className="pointer-events-none absolute inset-x-1 top-1/2 h-[1.5px] bg-cyan-300 shadow-[0_0_6px_rgba(34,211,238,0.95)]"
-                                            style={{ animation: 'scannerLaserY 1.8s ease-in-out infinite' }}
-                                        />
+                                <div className="absolute inset-y-0 right-0 pr-1.5 flex items-center gap-1 z-20">
+                                    {searchTerm.trim() && (
+                                        <>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => setSearchTerm('')}
+                                                title="清除"
+                                                className="p-1 text-slate-400 hover:text-slate-600 rounded transition-colors"
+                                            >
+                                                <X className="h-3.5 w-3.5" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => handleQuickSearchSubmit(searchTerm)}
+                                                title="查詢設備快查卡"
+                                                className="px-2 py-1 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold rounded-md transition-colors shadow-sm"
+                                            >
+                                                查詢
+                                            </button>
+                                        </>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsQuickScanOpen(true)}
+                                        title="開啟相機掃描條碼"
+                                        className="flex items-center"
+                                    >
+                                        <div className="relative p-1.5 bg-slate-800 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded-md transition-colors overflow-hidden shadow-sm">
+                                            <ScanLine className="h-4 w-4 relative z-10" />
+                                            <span
+                                                className="pointer-events-none absolute inset-x-1 top-1/2 h-[1.5px] bg-cyan-300 shadow-[0_0_6px_rgba(34,211,238,0.95)]"
+                                                style={{ animation: 'scannerLaserY 1.8s ease-in-out infinite' }}
+                                            />
+                                        </div>
+                                    </button>
+                                </div>
+
+                                {/* 即時快查下拉選單 */}
+                                {isQuickSearchFocused && searchTerm.trim() && (
+                                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
+                                        {quickSearchSuggestions.length > 0 ? (
+                                            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                                                {quickSearchSuggestions.map((eq) => (
+                                                    <button
+                                                        key={eq.id}
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => {
+                                                            setIsQuickSearchFocused(false);
+                                                            setPassportEquipment(eq);
+                                                        }}
+                                                        className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-cyan-50 transition-colors"
+                                                    >
+                                                        <div className="min-w-0 flex items-center gap-2.5">
+                                                            <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-xs font-bold shrink-0">
+                                                                {eq.barcode || 'NO-ID'}
+                                                            </span>
+                                                            <div className="min-w-0">
+                                                                <div className="text-sm font-bold text-slate-800 truncate">{eq.name}</div>
+                                                                <div className="text-xs text-slate-400 truncate">
+                                                                    {[eq.siteName, eq.buildingName].filter(Boolean).join(' / ')}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <span className="text-xs font-semibold text-cyan-600 shrink-0">開啟快查卡 →</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="px-3 py-2.5 text-xs text-slate-400 text-center">
+                                                找不到符合「{searchTerm.trim()}」的設備
+                                            </div>
+                                        )}
                                     </div>
-                                </button>
+                                )}
                             </div>
                         )}
                     </div>
@@ -4554,34 +4665,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 onScan={async (code) => {
                                     // Close the scanner modal FIRST to prevent backdrop conflicts
                                     setIsQuickScanOpen(false);
-
-                                    // Check if equipment exists before activating search
-                                    const definitions = await StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId);
-                                    const exactMatch = definitions.find(d => d.barcode?.toUpperCase() === code.toUpperCase());
-                                    const matches = definitions.filter(d => d.barcode?.toUpperCase() === code.toUpperCase() || d.name.toUpperCase().includes(code.toUpperCase()));
-
-                                    if (exactMatch || matches.length === 1) {
-                                        setPassportEquipment(exactMatch || matches[0]);
-                                    } else if (matches.length > 1) {
-                                        setSearchParams({ q: code }, { replace: true });
-                                    } else {
-                                        // Small delay to let the scanner modal finish its closing animation/transition
-                                        setTimeout(() => {
-                                            setAlertConfig({
-                                                isOpen: true,
-                                                title: t('searchFailed') || '搜尋失敗',
-                                                message: `找不到設備編號「${code}」\n\n請確認:\n1. 設備編號是否正確\n2. 設備是否屬於目前選擇的場所和建築物`,
-                                                onConfirm: () => {
-                                                    setIsSearchActive(false);
-                                                    setSearchTerm('');
-                                                    setAlertConfig(null);
-                                                    setTimeout(() => {
-                                                        setSearchParams({}, { replace: true });
-                                                    }, 50);
-                                                }
-                                            });
-                                        }, 100);
-                                    }
+                                    await handleQuickSearchSubmit(code, true);
                                 }}
                                 onCancel={() => setIsQuickScanOpen(false)}
                             // No expectedBarcode provided implies Search Mode
