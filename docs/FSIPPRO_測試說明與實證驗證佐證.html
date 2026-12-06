@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FSIPPRO 消防安全查檢資訊平台｜測試說明與實證驗證佐證</title>
+  <style>
+    :root {
+      --navy: #0f172a;
+      --slate-700: #334155;
+      --slate-500: #64748b;
+      --slate-200: #e2e8f0;
+      --slate-100: #f1f5f9;
+      --slate-50: #f8fafc;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --emerald: #047857;
+      --emerald-soft: #ecfdf5;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --red-soft: #fef2f2;
+      --red: #b91c1c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+      background: #cbd5e1;
+      color: var(--navy);
+      line-height: 1.48;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    /* 頂部操作列（列印時自動隱藏） */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--navy);
+      color: #fff;
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+      font-size: 13px;
+    }
+
+    .toolbar-hint {
+      color: #cbd5e1;
+    }
+
+    .toolbar-hint strong {
+      color: #fde047;
+    }
+
+    .toolbar button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .toolbar button:hover {
+      background: #1d4ed8;
+    }
+
+    /* A4 頁面容器 */
+    .page {
+      width: 210mm;
+      height: 297mm;
+      margin: 16px auto;
+      background: #fff;
+      padding: 13mm 14mm 12mm;
+      box-shadow: 0 8px 30px rgba(15, 23, 42, 0.18);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .page-content {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    /* 頁首 */
+    .header {
+      border-bottom: 2.5px solid var(--navy);
+      padding-bottom: 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+    }
+
+    .eyebrow {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--blue);
+      margin-bottom: 3px;
+    }
+
+    .header h1 {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--navy);
+      letter-spacing: -0.01em;
+    }
+
+    .header-meta {
+      text-align: right;
+      font-size: 10.5px;
+      color: var(--slate-500);
+      line-height: 1.5;
+      white-space: nowrap;
+    }
+
+    .badge-group {
+      display: inline-block;
+      background: var(--navy);
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-bottom: 3px;
+    }
+
+    /* 區塊標題 */
+    .section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--navy);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 6px;
+    }
+
+    .section-title::before {
+      content: "";
+      width: 4px;
+      height: 14px;
+      background: var(--blue);
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    /* 連線資訊卡 */
+    .access-grid {
+      display: grid;
+      grid-template-columns: 1.52fr 1fr;
+      gap: 10px;
+    }
+
+    .card {
+      border: 1px solid var(--slate-200);
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: var(--slate-50);
+    }
+
+    .card.highlight {
+      background: var(--blue-soft);
+      border-color: #bfdbfe;
+    }
+
+    .info-row {
+      display: grid;
+      grid-template-columns: 72px 1fr;
+      gap: 6px;
+      font-size: 11px;
+      margin-bottom: 5px;
+      align-items: baseline;
+    }
+
+    .url-nowrap {
+      font-size: 10px !important;
+      white-space: nowrap;
+      word-break: normal !important;
+    }
+
+    .qr-box {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--slate-200);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .qr-svg {
+      flex-shrink: 0;
+      border: 1px solid var(--slate-200);
+      border-radius: 6px;
+      padding: 3px;
+      background: #fff;
+      line-height: 0;
+    }
+
+    .qr-text {
+      font-size: 10px;
+      color: var(--slate-700);
+      line-height: 1.45;
+    }
+
+    .qr-text strong {
+      display: block;
+      font-size: 11px;
+      color: var(--navy);
+      margin-bottom: 2px;
+    }
+
+    .info-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .info-label {
+      font-weight: 700;
+      color: var(--slate-700);
+    }
+
+    .placeholder {
+      background: #fef08a;
+      color: #854d0e;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+
+    .mono {
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 11px;
+      word-break: break-all;
+    }
+
+    .mono a {
+      color: var(--blue);
+      text-decoration: underline;
+      font-weight: 700;
+    }
+
+    .acct-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 6px;
+      font-size: 10.5px;
+      background: #fff;
+      border-radius: 5px;
+      overflow: hidden;
+      border: 1px solid #bfdbfe;
+    }
+
+    .acct-table th {
+      background: #dbeafe;
+      color: var(--navy);
+      padding: 4px 7px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .acct-table td {
+      padding: 4px 7px;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 10.5px;
+      background: #fff !important;
+    }
+
+    .acct-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .role-tag {
+      display: inline-block;
+      background: var(--slate-100);
+      color: var(--navy);
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    /* 資安聲明單行註記 */
+    .security-box {
+      background: var(--slate-100);
+      border: 1px solid var(--slate-200);
+      border-left: 3px solid var(--slate-500);
+      border-radius: 5px;
+      padding: 6px 10px;
+      font-size: 10.5px;
+      color: var(--slate-700);
+    }
+
+    .security-box strong {
+      color: var(--navy);
+    }
+
+    /* 4 步驟體驗路線（全寬單欄，一步一行詳解） */
+    .steps-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+
+    .step-card {
+      border: 1px solid var(--slate-200);
+      border-radius: 7px;
+      padding: 7px 11px;
+      background: #fff;
+    }
+
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 3px;
+    }
+
+    .step-num {
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: var(--navy);
+      color: #fff;
+      font-size: 10.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .step-title {
+      font-size: 11.5px;
+      font-weight: 800;
+      color: var(--navy);
+    }
+
+    .step-time {
+      margin-left: auto;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 1px 7px;
+      border-radius: 999px;
+    }
+
+    .step-desc {
+      font-size: 10px;
+      color: var(--slate-700);
+    }
+
+    .step-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 2.5px;
+      margin-top: 2px;
+    }
+
+    .step-list li {
+      padding-left: 38px;
+      position: relative;
+      line-height: 1.38;
+      white-space: nowrap;
+    }
+
+    .step-list li .sub-num {
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--blue);
+      font-weight: 800;
+    }
+
+    /* 附帶交付清單（條列清單樣式） */
+    .deliverables-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+      border: 1px solid var(--slate-200);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .deliverables-table th {
+      background: var(--slate-100);
+      color: var(--navy);
+      padding: 5px 9px;
+      font-size: 10px;
+      font-weight: 800;
+      border-bottom: 1px solid var(--slate-200);
+    }
+
+    .deliverables-table td {
+      padding: 5px 9px;
+      border-bottom: 1px solid var(--slate-200);
+      background: #fff !important;
+      color: var(--slate-700);
+    }
+
+    .deliverables-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    /* 第 2 頁 KPI 卡 */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    .kpi-card {
+      border: 1px solid var(--slate-200);
+      border-top: 3px solid var(--blue);
+      border-radius: 6px;
+      padding: 8px 10px;
+      background: var(--slate-50);
+    }
+
+    .kpi-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--slate-500);
+    }
+
+    .kpi-val {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--navy);
+      margin: 2px 0;
+    }
+
+    .kpi-sub {
+      font-size: 9.5px;
+      color: var(--slate-500);
+    }
+
+    /* UAT 表格 */
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 10.5px;
+    }
+
+    th {
+      background: var(--navy);
+      color: #fff;
+      text-align: left;
+      padding: 6px 8px;
+      font-weight: 700;
+    }
+
+    td {
+      border-bottom: 1px solid var(--slate-200);
+      padding: 6px 8px;
+      vertical-align: top;
+      color: var(--slate-700);
+    }
+
+    tr:nth-child(even) td {
+      background: var(--slate-50);
+    }
+
+    .pass-badge {
+      display: inline-block;
+      background: var(--emerald-soft);
+      color: var(--emerald);
+      border: 1px solid #6ee7b7;
+      font-weight: 800;
+      font-size: 9.5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* 第 2 頁下方全寬回饋區 */
+    .feedback-wide {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    /* 第 3 頁 2x2 大圖畫廊 */
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 2px;
+    }
+
+    .photo-slot {
+      border: 1.5px dashed #94a3b8;
+      border-radius: 8px;
+      height: 102mm;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 12px;
+      background: var(--slate-50);
+      color: var(--slate-500);
+      font-size: 11px;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .photo-slot:hover {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .photo-slot.has-img {
+      border-style: solid;
+      border-color: var(--slate-200);
+      padding: 0;
+      background: #fff;
+      justify-content: space-between;
+    }
+
+    .photo-slot img {
+      width: 100%;
+      height: calc(102mm - 34px);
+      object-fit: contain;
+      background: #f8fafc;
+      display: block;
+      padding: 4px;
+    }
+
+    .photo-caption {
+      width: 100%;
+      height: 34px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--navy);
+      background: var(--slate-50);
+      padding: 4px 8px;
+      border-top: 1px solid var(--slate-200);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      line-height: 1.25;
+    }
+
+    .photo-slot strong {
+      color: var(--navy);
+      font-size: 12px;
+      margin-bottom: 5px;
+    }
+
+    .feedback-bar-row {
+      margin-bottom: 6px;
+    }
+
+    .feedback-bar-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--slate-700);
+      margin-bottom: 2px;
+    }
+
+    .bar-track {
+      height: 7px;
+      background: var(--slate-200);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--blue);
+      border-radius: 999px;
+    }
+
+    .quote-box {
+      margin-top: 7px;
+      background: var(--amber-soft);
+      border-left: 3px solid var(--amber);
+      padding: 6px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      color: #78350f;
+    }
+
+    /* 頁尾 */
+    .footer {
+      border-top: 1px solid var(--slate-200);
+      padding-top: 6px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 9.5px;
+      color: var(--slate-500);
+    }
+
+    /* 可編輯區塊提示 */
+    [contenteditable="true"]:focus {
+      outline: 2px solid #3b82f6;
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
+
+    @media print {
+      body {
+        background: #fff;
+      }
+      .toolbar {
+        display: none !important;
+      }
+      .page {
+        margin: 0;
+        box-shadow: none;
+        page-break-after: always;
+      }
+      .page:last-child {
+        page-break-after: auto;
+      }
+      .placeholder {
+        background: transparent;
+        color: var(--navy);
+        padding: 0;
+      }
+    }
+
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="toolbar-hint">
+      💡 <strong>直接點畫面上的黃底文字即可編輯</strong>（填上網址、帳密、實測數據）；改完按右側按鈕選「另存為 PDF」（取消勾選頁首與頁尾）。
+    </div>
+    <button onclick="window.print()">列印 / 另存為 A4 PDF</button>
+  </div>
+
+  <!-- ==================== 第 1 頁 ==================== -->
+  <section class="page">
+    <div class="page-content">
+      <header class="header">
+        <div>
+          <div class="eyebrow">115年公務機關 AI 卓越應用競賽｜決審佐證附件</div>
+          <h1>FSIPPRO 消防安全查檢資訊平台｜測試說明與實證驗證</h1>
+        </div>
+        <div class="header-meta">
+          <span class="badge-group">卓越實踐組</span><br />
+          提案單位：<span contenteditable="true" class="placeholder">[填寫機關／單位名稱]</span>
+        </div>
+      </header>
+
+      <!-- 一、測試平台連線與影片資訊 -->
+      <div>
+        <div class="section-title">一、測試平台存取資訊（Web / SaaS 免安裝，支援手機與電腦瀏覽器）</div>
+        <div class="access-grid">
+          <div class="card highlight">
+            <div class="info-row">
+              <div class="info-label">公開測試網址</div>
+              <div class="mono url-nowrap" contenteditable="true"><a href="https://fire-check-ai-pro-antigravity.vercel.app/" target="_blank">https://fire-check-ai-pro-antigravity.vercel.app/</a></div>
+            </div>
+            <div class="info-row">
+              <div class="info-label">測試組織環境</div>
+              <div contenteditable="true"><strong>評審體驗示範中心 (Demo)</strong></div>
+            </div>
+            <table class="acct-table">
+              <thead>
+                <tr>
+                  <th style="width: 24%;">角色權限</th>
+                  <th style="width: 48%;">測試帳號</th>
+                  <th style="width: 28%;">測試密碼</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="role-tag" contenteditable="true">管理員</span></td>
+                  <td class="mono" contenteditable="true">demo01@gmail.com</td>
+                  <td class="mono" contenteditable="true">demo01</td>
+                </tr>
+                <tr>
+                  <td><span class="role-tag" contenteditable="true">檢查員</span></td>
+                  <td class="mono" contenteditable="true"><span class="placeholder">[填入第 2 組帳號]</span></td>
+                  <td class="mono" contenteditable="true"><span class="placeholder">[填入第 2 組密碼]</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card">
+            <div class="info-row">
+              <div class="info-label">操作演示影片</div>
+              <div class="mono url-nowrap" contenteditable="true"><a href="https://youtu.be/Yt2siDHFx14" target="_blank">https://youtu.be/Yt2siDHFx14</a></div>
+            </div>
+            <div class="info-row">
+              <div class="info-label">建議瀏覽環境</div>
+              <div>Chrome / Edge / Safari 最新版（免裝 App，外部網路可開啟）</div>
+            </div>
+            <div class="info-row">
+              <div class="info-label">技術聯絡窗口</div>
+              <div contenteditable="true"><span class="placeholder">[姓名 / 分機或手機 / Email]</span></div>
+            </div>
+            <div class="qr-box">
+              <div class="qr-svg"><svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#000000" d="M1 1.5h7m1 0h4m1 0h4m1 0h1m1 0h2m1 0h1m2 0h7M1 2.5h1m5 0h1m2 0h6m3 0h2m1 0h2m3 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m3 0h2m2 0h2m1 0h2m2 0h4m1 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h2m1 0h2m2 0h3m1 0h1m6 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h3m1 0h1m3 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h2m3 0h3m4 0h2m2 0h1m1 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h1m1 0h1m1 0h1m1 0h1m2 0h5m1 0h2M1 9.5h1m3 0h1m1 0h3m1 0h3m2 0h3m2 0h10m2 0h1M2 10.5h3m5 0h1m1 0h2m1 0h4m5 0h3m3 0h2M2 11.5h1m1 0h2m1 0h1m1 0h2m3 0h4m1 0h1m1 0h6m3 0h1m1 0h1M1 12.5h1m1 0h2m4 0h2m2 0h2m7 0h1m1 0h2m1 0h1m4 0h1M4 13.5h1m2 0h2m1 0h1m1 0h3m1 0h2m2 0h1m1 0h2m1 0h1m1 0h4m1 0h2M1 14.5h1m3 0h2m1 0h1m2 0h3m1 0h1m3 0h6m1 0h1m1 0h1m1 0h2M1 15.5h3m3 0h2m1 0h2m3 0h2m1 0h1m2 0h8m1 0h3M3 16.5h3m2 0h1m2 0h2m1 0h1m1 0h3m3 0h6M2 17.5h1m1 0h5m1 0h2m1 0h3m2 0h1m1 0h4m1 0h1m1 0h1m1 0h1m2 0h1M2 18.5h2m2 0h1m1 0h4m3 0h3m6 0h1m1 0h1m3 0h3M2 19.5h2m2 0h2m1 0h2m2 0h2m1 0h1m1 0h1m2 0h4m1 0h1m1 0h1m1 0h1m1 0h1M1 20.5h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h3m1 0h4m1 0h3m2 0h1m1 0h1m4 0h1M1 21.5h1m2 0h6m1 0h1m1 0h1m1 0h1m3 0h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h2M1 22.5h1m2 0h1m1 0h1m2 0h1m1 0h1m2 0h2m1 0h1m2 0h1m2 0h2m7 0h1M3 23.5h1m1 0h3m1 0h1m1 0h2m4 0h1m2 0h1m1 0h1m1 0h3m2 0h1m2 0h1M5 24.5h1m2 0h2m3 0h3m2 0h1m1 0h3m4 0h2m3 0h1M1 25.5h4m2 0h1m3 0h1m3 0h2m1 0h1m2 0h3m1 0h6m1 0h2M9 26.5h1m2 0h1m1 0h1m1 0h4m1 0h1m2 0h2m3 0h1m1 0h1M1 27.5h7m1 0h1m1 0h2m1 0h3m2 0h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1M1 28.5h1m5 0h1m2 0h3m2 0h2m3 0h1m1 0h2m1 0h1m3 0h1m2 0h2M1 29.5h1m1 0h3m1 0h1m1 0h4m3 0h2m3 0h2m2 0h6m2 0h1M1 30.5h1m1 0h3m1 0h1m2 0h1m2 0h1m1 0h1m2 0h4m2 0h2m1 0h5M1 31.5h1m1 0h3m1 0h1m3 0h1m1 0h1m1 0h2m2 0h1m1 0h1m1 0h3m1 0h4M1 32.5h1m5 0h1m3 0h2m2 0h8m1 0h2M1 33.5h7m1 0h2m7 0h2m1 0h6m3 0h1m2 0h1"/></svg></div>
+              <div class="qr-text">
+                <strong>手機掃碼立即開啟測試站</strong>
+                評審免手動輸入網址，直接以手機體驗掃碼巡檢與 2D 平面圖導航。
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 資安與去識別化單行註記 -->
+      <div class="security-box" contenteditable="true">
+        <strong>資安註記：</strong>本測試站為獨立 Demo 組織，全數採合成與去識別化資料，不含任何真實個資或機敏公務資訊。
+      </div>
+
+      <!-- 二、評審 3 分鐘快速體驗動線 -->
+      <div>
+        <div class="section-title">二、評審委員 3 分鐘快速體驗動線（依序操作步驟）</div>
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">1</span>
+              <span class="step-title">儀表板總覽與快速查詢</span>
+              <span class="step-time">約 30 秒</span>
+            </div>
+            <div class="step-desc" contenteditable="true">
+              <ul class="step-list">
+                <li><span class="sub-num">步驟1.</span>以預設測試帳號登入，檢視首頁「設備總數、待處理異常、申報倒數」即時燈號與完成率。</li>
+                <li><span class="sub-num">步驟2.</span>點擊上方「<strong>搜尋／掃碼圖示</strong>」，可輸入編號下拉快搜、手機鏡頭掃碼或上傳條碼圖片辨識。</li>
+                <li><span class="sub-num">步驟3.</span>選定目標設備直達「<strong>設備履歷快查卡</strong>」，即時查看實景照片、規格資料與歷次檢修紀錄。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">2</span>
+              <span class="step-title">2D 平面圖動線引導巡檢</span>
+              <span class="step-time">約 60 秒</span>
+            </div>
+            <div class="step-desc" contenteditable="true">
+              <ul class="step-list">
+                <li><span class="sub-num">步驟1.</span>點擊首頁「<strong>開始檢查</strong>」進入巡檢，切換至「<strong>平面圖模式</strong>」（紅燈表待檢、綠燈表已完成）。</li>
+                <li><span class="sub-num">步驟2.</span>依藍色最短路徑導航虛線，點選任一<strong>紅燈待檢圖釘</strong>或下方設備卡開啟查檢表單。</li>
+                <li><span class="sub-num">步驟3.</span>輸入數值（自動比對法規門檻判定合格與否）並按「<strong>送出</strong>」，點位即時變色（支援離線暫存）。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">3</span>
+              <span class="step-title">異常提報與複檢閉環追蹤</span>
+              <span class="step-time">約 45 秒</span>
+            </div>
+            <div class="step-desc" contenteditable="true">
+              <ul class="step-list">
+                <li><span class="sub-num">步驟1.</span>於查檢表單任選一項勾選「<strong>異常</strong>」（可附現場照片）送出，系統自動建立待辦追蹤案件。</li>
+                <li><span class="sub-num">步驟2.</span>返回首頁點「<strong>異常複檢</strong>」開啟該筆案件，檢視異常照並點選「<strong>常用改善片語</strong>」填入處置說明。</li>
+                <li><span class="sub-num">步驟3.</span>上傳複檢改善照並按「<strong>結案</strong>」，自動產出並排三聯照與驗收印鑑之 A4《異常複檢處理單》。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">4</span>
+              <span class="step-title">一鍵匯出合規月報與權限管理</span>
+              <span class="step-time">約 45 秒</span>
+            </div>
+            <div class="step-desc" contenteditable="true">
+              <ul class="step-list">
+                <li><span class="sub-num">步驟1.</span>返回首頁點「<strong>歷史資料</strong>」，篩選近 3 個月紀錄並按「<strong>匯出 Excel</strong>」，立即下載合規 <code>.xlsx</code> 月報。</li>
+                <li><span class="sub-num">步驟2.</span>以管理員帳號點「<strong>我的地圖</strong>」，可上傳建築平面圖並體驗拖曳圖釘之 <strong>2D 座標編輯器</strong>。</li>
+                <li><span class="sub-num">步驟3.</span>點「<strong>審核與指派</strong>」檢視管理員／檢查員角色權限分流，並可產生 <strong>30 分鐘唯讀訪客分享連結</strong>。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 三、隨案檢附佐證檔案清單 -->
+      <div>
+        <div class="section-title">三、隨案檢附之佐證資料清單</div>
+        <table class="deliverables-table" contenteditable="true">
+          <thead>
+            <tr>
+              <th style="width: 8%; text-align: center;">項次</th>
+              <th style="width: 30%;">佐證檔案項目</th>
+              <th style="width: 62%;">內容與驗證用途說明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style="text-align: center; font-weight: 800; color: var(--blue);">1</td>
+              <td><strong>測試說明與實證驗證文件 (PDF)</strong></td>
+              <td>含公開測試入口、3 分鐘操作動線、實證數據、核心功能驗收紀錄與實測圖輯。</td>
+            </tr>
+            <tr>
+              <td style="text-align: center; font-weight: 800; color: var(--blue);">2</td>
+              <td><strong>月度查檢報表範本 (.xlsx)</strong></td>
+              <td>由系統一鍵匯出之去識別化報表原檔，驗證格式合規性與自動彙整能力。</td>
+            </tr>
+            <tr>
+              <td style="text-align: center; font-weight: 800; color: var(--blue);">3</td>
+              <td><strong>系統操作演示影片 (連結)</strong></td>
+              <td>2～3 分鐘完整操作流程錄影，方便委員於會前或內網環境快速檢視系統運作。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span>FSIPPRO 消防安全查檢資訊平台｜測試說明與實證驗證佐證</span>
+      <span>第 1 頁 / 共 3 頁</span>
+    </footer>
+  </section>
+
+  <!-- ==================== 第 2 頁 ==================== -->
+  <section class="page">
+    <div class="page-content">
+      <header class="header">
+        <div>
+          <div class="eyebrow">實證執行情形與系統成熟度驗證</div>
+          <h1>FSIPPRO 實證運作成果與核心功能驗證紀錄</h1>
+        </div>
+        <div class="header-meta">
+          實證期間：<span contenteditable="true" class="placeholder">[例如 115/07 ～ 115/11]</span><br />
+          資料狀態：已全面去識別化處理
+        </div>
+      </header>
+
+      <!-- 四、實證成效摘要 -->
+      <div>
+        <div class="section-title">四、實地試行運作數據摘要</div>
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">納管消防設備總數</div>
+            <div class="kpi-val" contenteditable="true">107 具</div>
+            <div class="kpi-sub">滅火器、消防栓等全數納入雲端列管</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">累計完成查檢筆數</div>
+            <div class="kpi-val" contenteditable="true">547 筆</div>
+            <div class="kpi-sub">全程留存查檢帳號與時間戳記</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">月報整理耗時節省</div>
+            <div class="kpi-val" contenteditable="true"><span class="placeholder">約 85%</span></div>
+            <div class="kpi-sub">紙本人工謄寫 → 系統一鍵匯出 .xlsx</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">外包建置開發費用</div>
+            <div class="kpi-val" contenteditable="true">NT$ 0</div>
+            <div class="kpi-sub">AI 協同自主開發，雲端採免費／低額度</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 五、核心功能驗收測試紀錄 -->
+      <div>
+        <div class="section-title">五、核心功能驗收測試紀錄</div>
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 21%;">驗證模組</th>
+              <th style="width: 44%;">測試情境與驗收標準</th>
+              <th style="width: 11%;">結果</th>
+              <th style="width: 24%;">技術實作與佐證說明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. 條碼掃描與快速查詢</strong></td>
+              <td>使用手機鏡頭掃碼、無鏡頭上傳條碼照辨識、或於下拉清單輸入編號模糊快搜，皆可 3 秒內開啟目標設備表單。</td>
+              <td><span class="pass-badge">PASS</span></td>
+              <td>整合瀏覽器掃碼與圖檔辨識，兼顧無鏡頭桌機與行動裝置。</td>
+            </tr>
+            <tr>
+              <td><strong>2. 2D 平面圖動線巡檢</strong></td>
+              <td>管理員上傳建築平面圖並以拖曳圖釘標記設備座標；檢查員依紅／黃／綠燈號快速辨識漏檢點位。</td>
+              <td><span class="pass-badge">PASS</span></td>
+              <td>內建座標編輯器與樓層切換，新人免背位置即可獨立巡檢。</td>
+            </tr>
+            <tr>
+              <td><strong>3. 斷網離線寫入與同步</strong></td>
+              <td>模擬地下室／無訊號環境（Chrome DevTools Offline）送出巡檢紀錄，重整頁面資料不遺失，恢復連線自動寫回雲端。</td>
+              <td><span class="pass-badge">PASS</span></td>
+              <td>啟用 Firestore <code>persistentLocalCache</code> 多分頁本機持久化快取。</td>
+            </tr>
+            <tr>
+              <td><strong>4. 異常複檢三照閉環</strong></td>
+              <td>巡檢勾選異常後自動進入「異常複檢」待辦；填寫常用改善片語並上傳複檢照後，異常數即時歸零並寫入歷程。</td>
+              <td><span class="pass-badge">PASS</span></td>
+              <td>完整保存「異常前／改善中／複檢後」證據鏈與負責帳號。</td>
+            </tr>
+            <tr>
+              <td><strong>5. 權限分流與訪客分享</strong></td>
+              <td>管理員與檢查員權限隔離；跨組織資料互不可見；產生之訪客分享連結僅供唯讀瀏覽且 30 分鐘自動失效。</td>
+              <td><span class="pass-badge">PASS</span></td>
+              <td>結合 Firebase Auth 身分驗證、白名單審核與時效性分享碼。</td>
+            </tr>
+            <tr>
+              <td><strong>6. 合規月報一鍵匯出</strong></td>
+              <td>依月份／設備類別篩選歷史查檢紀錄，一鍵匯出可直接使用之 <code>.xlsx</code> Excel 報表供主管核章與備查。</td>
+              <td><span class="pass-badge">PASS</span></td>
+              <td>隨案檢附去識別化匯出樣本檔供委員直接開啟檢核。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 六、一線檢查員實測回饋摘要 -->
+      <div>
+        <div class="section-title">六、一線檢查員實測回饋摘要（實測人數：<span contenteditable="true" class="placeholder">5</span> 人）</div>
+        <div class="card feedback-wide" style="padding: 11px 13px;">
+          <div>
+            <div class="feedback-bar-row">
+              <div class="feedback-bar-head">
+                <span>介面操作直覺度</span>
+                <span contenteditable="true">4.8 / 5.0</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width: 96%;"></div></div>
+            </div>
+            <div class="feedback-bar-row">
+              <div class="feedback-bar-head">
+                <span>巡檢與月報彙整省時有感</span>
+                <span contenteditable="true">4.9 / 5.0</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width: 98%;"></div></div>
+            </div>
+            <div class="feedback-bar-row" style="margin-bottom: 0;">
+              <div class="feedback-bar-head">
+                <span>願意持續導入日常巡檢作業</span>
+                <span contenteditable="true">100%</span>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width: 100%; background: var(--emerald);"></div></div>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; justify-content: center; gap: 6px;">
+            <div class="quote-box" style="margin-top: 0;" contenteditable="true">
+              <strong>同仁實測回饋 A：</strong>「以前找滅火器位置跟月底打 Excel 最耗時，現在看平面圖紅點逐一消掉、按一下就出月報，新人第一次巡檢也不會漏掉。」
+            </div>
+            <div class="quote-box" style="margin-top: 0;" contenteditable="true">
+              <strong>同仁實測回饋 B：</strong>「異常現場直接拍照存證，後續複檢改善前後對照一目了然，主管抽查不用再翻紙本資料夾。」
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span>FSIPPRO 消防安全查檢資訊平台｜實證運作成果與核心功能驗證紀錄</span>
+      <span>第 2 頁 / 共 3 頁</span>
+    </footer>
+  </section>
+
+  <!-- ==================== 第 3 頁 ==================== -->
+  <section class="page">
+    <div class="page-content">
+      <header class="header">
+        <div>
+          <div class="eyebrow">實地運作與核心功能畫面佐證</div>
+          <h1>FSIPPRO 系統實測與運作佐證圖輯</h1>
+        </div>
+      </header>
+
+      <div>
+        <div class="section-title" contenteditable="true">七、四大核心實務場景實測畫面</div>
+        <div class="gallery-grid">
+          <div class="photo-slot" data-caption="圖 1：實際手機掃描設備 QR Code 查檢（去識別化）" title="點擊從電腦選擇圖片">
+            <strong>點擊選取圖片（圖 1）</strong>
+            1. 實際手機掃描 QR Code 查檢照<br />（人臉與機敏背景打碼）
+          </div>
+          <div class="photo-slot" data-caption="圖 2：系統一鍵匯出之合規月度查檢報表 (.xlsx)" title="點擊從電腦選擇圖片">
+            <strong>點擊選取圖片（圖 2）</strong>
+            2. 實際匯出 Excel 月報結果截圖<br />（去識別化示範資料）
+          </div>
+          <div class="photo-slot" data-caption="圖 3：2D 平面圖動線引導與紅／綠燈點位狀態" title="點擊從電腦選擇圖片">
+            <strong>點擊選取圖片（圖 3）</strong>
+            3. 2D 平面圖動線巡檢畫面截圖<br />（使用 Demo 合成平面圖）
+          </div>
+          <div class="photo-slot" data-caption="圖 4：異常提報與複檢三照閉環追蹤畫面" title="點擊從電腦選擇圖片">
+            <strong>點擊選取圖片（圖 4）</strong>
+            4. 異常複檢清單與三照結案閉環截圖<br />（異常前／改善說明／複檢後）
+          </div>
+        </div>
+        <input type="file" id="imgPicker" accept="image/*" style="display:none;" />
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span>FSIPPRO 消防安全查檢資訊平台｜系統實測與運作佐證圖輯</span>
+      <span>第 3 頁 / 共 3 頁</span>
+    </footer>
+  </section>
+
+  <script>
+    // 貼上文字時強制轉為純文字，避免帶入來源網頁的字體大小或粗體格式
+    document.querySelectorAll('[contenteditable="true"]').forEach((el) => {
+      el.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text/plain');
+        document.execCommand('insertText', false, text);
+      });
+    });
+
+    // 點擊截圖預留框直接從電腦選圖嵌入（列印成 PDF 時會一併輸出）
+    const imgPicker = document.getElementById('imgPicker');
+    let activeSlot = null;
+
+    document.querySelectorAll('.photo-slot').forEach((slot) => {
+      slot.addEventListener('click', (e) => {
+        if (e.target.classList.contains('photo-caption')) return;
+        activeSlot = slot;
+        imgPicker.value = '';
+        imgPicker.click();
+      });
+    });
+
+    imgPicker.addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file || !activeSlot) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const caption = activeSlot.getAttribute('data-caption') || '實測截圖';
+        activeSlot.classList.add('has-img');
+        activeSlot.innerHTML =
+          `<img src="${ev.target.result}" alt="${caption}" />` +
+          `<div class="photo-caption" contenteditable="true">${caption}</div>`;
+      };
+      reader.readAsDataURL(file);
+    });
+  </script>
+</body>
+</html>
