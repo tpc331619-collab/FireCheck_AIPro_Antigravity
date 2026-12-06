@@ -77,24 +77,24 @@ async function deleteCollectionByOrg(collectionName: string, orgId: string): Pro
     const snap = await getDocs(query(collection(db, collectionName), where('organizationId', '==', orgId)));
     if (snap.empty) return;
 
+    const allRefsToDelete = snap.docs.map(d => d.ref);
+
     if (collectionName === 'reports' || collectionName.startsWith('reports_')) {
-        for (const rDoc of snap.docs) {
-            const itemsSnap = await getDocs(collection(db, collectionName, rDoc.id, 'items'));
-            if (!itemsSnap.empty) {
-                for (let i = 0; i < itemsSnap.docs.length; i += 400) {
-                    const batch = writeBatch(db);
-                    itemsSnap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-                    await batch.commit();
-                }
-            }
-        }
+        const subSnaps = await Promise.all(
+            snap.docs.map(rDoc => getDocs(collection(db!, collectionName, rDoc.id, 'items')))
+        );
+        subSnaps.forEach(itemsSnap => {
+            itemsSnap.docs.forEach(d => allRefsToDelete.push(d.ref));
+        });
     }
 
-    for (let i = 0; i < snap.docs.length; i += 400) {
+    const commitTasks: Promise<void>[] = [];
+    for (let i = 0; i < allRefsToDelete.length; i += 400) {
         const batch = writeBatch(db);
-        snap.docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
-        await batch.commit();
+        allRefsToDelete.slice(i, i + 400).forEach(ref => batch.delete(ref));
+        commitTasks.push(batch.commit());
     }
+    await Promise.all(commitTasks);
 }
 
 export interface DemoResetResult {
@@ -184,15 +184,17 @@ export async function resetDemoSandbox(
         console.warn('[DemoSeeder] Skip org/member upsert (likely non-admin judge):', e);
     }
 
-    // 2. 清空 Demo 組織舊資料（不動任何其他組織）
+    // 2. 並行清空 Demo 組織舊資料（不動任何其他組織）
     const currentYear = new Date().getFullYear();
-    await deleteCollectionByOrg('equipments', DEMO_ORG_ID);
-    await deleteCollectionByOrg('abnormalRecords', DEMO_ORG_ID);
-    await deleteCollectionByOrg('maps', DEMO_ORG_ID);
-    await deleteCollectionByOrg('health', DEMO_ORG_ID);
-    await deleteCollectionByOrg(`reports_${currentYear}`, DEMO_ORG_ID);
-    await deleteCollectionByOrg(`reports_${currentYear - 1}`, DEMO_ORG_ID);
-    await deleteCollectionByOrg('reports', DEMO_ORG_ID);
+    await Promise.all([
+        deleteCollectionByOrg('equipments', DEMO_ORG_ID),
+        deleteCollectionByOrg('abnormalRecords', DEMO_ORG_ID),
+        deleteCollectionByOrg('maps', DEMO_ORG_ID),
+        deleteCollectionByOrg('health', DEMO_ORG_ID),
+        deleteCollectionByOrg(`reports_${currentYear}`, DEMO_ORG_ID),
+        deleteCollectionByOrg(`reports_${currentYear - 1}`, DEMO_ORG_ID),
+        deleteCollectionByOrg('reports', DEMO_ORG_ID),
+    ]);
 
     // 3. 寫入設備分類結構
     const hierarchy: EquipmentHierarchy = {
@@ -368,9 +370,10 @@ export async function resetDemoSandbox(
             updatedAt: now - 15 * DAY,
         },
     ];
-    for (const rec of abnormalSeeds) {
-        await addDoc(collection(db, 'abnormalRecords'), rec);
-    }
+    const metaBatch = writeBatch(db);
+    abnormalSeeds.forEach((rec) => {
+        metaBatch.set(doc(collection(db!, 'abnormalRecords')), rec);
+    });
 
     // 6. 寫入 2 張示範平面圖與點位
     const map1: Omit<EquipmentMap, 'id'> = {
@@ -411,8 +414,8 @@ export async function resetDemoSandbox(
             { id: 'm2_al02', equipmentId: 'AL02', x: 18, y: 72 },
         ],
     };
-    await addDoc(collection(db, 'maps'), map1);
-    await addDoc(collection(db, 'maps'), map2);
+    metaBatch.set(doc(collection(db, 'maps')), map1);
+    metaBatch.set(doc(collection(db, 'maps')), map2);
 
     // 7. 寫入 4 筆效期追蹤指標
     const healthSeeds: Array<Omit<HealthIndicator, 'id'>> = [
@@ -453,9 +456,9 @@ export async function resetDemoSandbox(
             updatedAt: now,
         },
     ];
-    for (const h of healthSeeds) {
-        await addDoc(collection(db, 'health'), h);
-    }
+    healthSeeds.forEach((h) => {
+        metaBatch.set(doc(collection(db!, 'health')), h);
+    });
 
     // 8. 寫入近 3 個月歷史巡檢報表（同時含「正常」「異常」「已改善」明細，共約 40 筆紀錄）
     const toHistoryItem = (
@@ -544,13 +547,17 @@ export async function resetDemoSandbox(
         },
     ];
 
+    const reportBatchCommits: Promise<void>[] = [metaBatch.commit()];
+
     for (const plan of reportPlans) {
         const passed = plan.items.filter(i => i.status === InspectionStatus.Normal).length;
         const failed = plan.items.filter(i => i.status === InspectionStatus.Abnormal).length;
         const fixed = plan.items.filter(i => i.status === InspectionStatus.Fixed).length;
         const reportYear = new Date(plan.ts).getFullYear();
         const reportCollectionName = `reports_${reportYear}`;
-        const reportRef = await addDoc(collection(db, reportCollectionName), {
+        const reportRef = doc(collection(db, reportCollectionName));
+        const reportBatch = writeBatch(db);
+        reportBatch.set(reportRef, {
             userId: currentUser.uid,
             organizationId: DEMO_ORG_ID,
             buildingName: plan.buildingName,
@@ -560,12 +567,13 @@ export async function resetDemoSandbox(
             archived: true,
             stats: { total: plan.items.length, passed, failed, fixed, others: 0 },
         });
-        const itemBatch = writeBatch(db);
         plan.items.forEach((it) => {
-            itemBatch.set(doc(db!, reportCollectionName, reportRef.id, 'items', it.id), it);
+            reportBatch.set(doc(db!, reportCollectionName, reportRef.id, 'items', it.id), it);
         });
-        await itemBatch.commit();
+        reportBatchCommits.push(reportBatch.commit());
     }
+
+    await Promise.all(reportBatchCommits);
 
     return {
         orgId: DEMO_ORG_ID,
