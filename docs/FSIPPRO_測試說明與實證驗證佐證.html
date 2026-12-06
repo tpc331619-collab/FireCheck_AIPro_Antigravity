@@ -94,7 +94,7 @@
     .page-content {
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 8px;
     }
 
     /* 頁首 */
@@ -321,7 +321,7 @@
     .step-card {
       border: 1px solid var(--slate-200);
       border-radius: 7px;
-      padding: 7px 11px;
+      padding: 6px 11px;
       background: #fff;
     }
 
@@ -695,14 +695,14 @@
               </thead>
               <tbody>
                 <tr>
-                  <td><span class="role-tag" contenteditable="true">管理員</span></td>
+                  <td><span class="role-tag" contenteditable="true">檢查員</span></td>
                   <td class="mono" contenteditable="true">demo01@gmail.com</td>
                   <td class="mono" contenteditable="true">demo01</td>
                 </tr>
                 <tr>
-                  <td><span class="role-tag" contenteditable="true">檢查員</span></td>
-                  <td class="mono" contenteditable="true"><span class="placeholder">[填入第 2 組帳號]</span></td>
-                  <td class="mono" contenteditable="true"><span class="placeholder">[填入第 2 組密碼]</span></td>
+                  <td><span class="role-tag" contenteditable="true">管理員</span></td>
+                  <td class="mono" contenteditable="true">demo02@gmail.com</td>
+                  <td class="mono" contenteditable="true">demo02</td>
                 </tr>
               </tbody>
             </table>
@@ -734,24 +734,24 @@
 
       <!-- 資安與去識別化單行註記 -->
       <div class="security-box" contenteditable="true">
-        <strong>資安註記：</strong>本測試站為獨立 Demo 組織，全數採合成與去識別化資料，不含任何真實個資或機敏公務資訊。
+        <strong>資安與測試註記：</strong>獨立 Demo 組織全數採去識別化合成資料（24 具設備、2 張平面圖、41 筆歷程），不含真實個資或機敏資訊；評審交叉測試後可點「<strong>一鍵恢復示範資料</strong>」還原。
       </div>
 
-      <!-- 二、評審 3 分鐘快速體驗動線 -->
+      <!-- 二、系統簡易操作說明 -->
       <div>
-        <div class="section-title">二、評審委員 3 分鐘快速體驗動線（依序操作步驟）</div>
+        <div class="section-title">二、系統簡易操作說明（依序體驗，約 3 分鐘）</div>
         <div class="steps-grid">
           <div class="step-card">
             <div class="step-head">
               <span class="step-num">1</span>
-              <span class="step-title">儀表板總覽與快速查詢</span>
+              <span class="step-title">儀表板總覽與快速查詢（測試編號：DN42 / DN23）</span>
               <span class="step-time">約 30 秒</span>
             </div>
             <div class="step-desc" contenteditable="true">
               <ul class="step-list">
-                <li><span class="sub-num">步驟1.</span>以預設測試帳號登入，檢視首頁「設備總數、待處理異常、申報倒數」即時燈號與完成率。</li>
-                <li><span class="sub-num">步驟2.</span>點擊上方「<strong>搜尋／掃碼圖示</strong>」，可輸入編號下拉快搜、手機鏡頭掃碼或上傳條碼圖片辨識。</li>
-                <li><span class="sub-num">步驟3.</span>選定目標設備直達「<strong>設備履歷快查卡</strong>」，即時查看實景照片、規格資料與歷次檢修紀錄。</li>
+                <li><span class="sub-num">步驟1.</span>登入後檢視首頁設備總數、待處理異常、申報倒數與燈號規則（<code>demo02</code> 可額外看後台管理）。</li>
+                <li><span class="sub-num">步驟2.</span>於右上角「<strong>快速查詢</strong>」輸入 <strong>DN42</strong> 按 Enter，或下載測試 QR 圖檔後點掃描鈕上傳辨識。</li>
+                <li><span class="sub-num">步驟3.</span>立即開啟該設備「<strong>數位護照（快查卡）</strong>」，檢視實景照片、規格資料與歷次查檢紀錄。</li>
               </ul>
             </div>
           </div>
@@ -759,14 +759,14 @@
           <div class="step-card">
             <div class="step-head">
               <span class="step-num">2</span>
-              <span class="step-title">2D 平面圖動線引導巡檢</span>
+              <span class="step-title">2D 平面圖動線引導與清單巡檢</span>
               <span class="step-time">約 60 秒</span>
             </div>
             <div class="step-desc" contenteditable="true">
               <ul class="step-list">
-                <li><span class="sub-num">步驟1.</span>點擊首頁「<strong>開始檢查</strong>」進入巡檢，切換至「<strong>平面圖模式</strong>」（紅燈表待檢、綠燈表已完成）。</li>
-                <li><span class="sub-num">步驟2.</span>依藍色最短路徑導航虛線，點選任一<strong>紅燈待檢圖釘</strong>或下方設備卡開啟查檢表單。</li>
-                <li><span class="sub-num">步驟3.</span>輸入數值（自動比對法規門檻判定合格與否）並按「<strong>送出</strong>」，點位即時變色（支援離線暫存）。</li>
+                <li><span class="sub-num">步驟1.</span>點首頁「<strong>開始檢查</strong>」→「<strong>地圖檢視</strong>」選示範平面圖，開啟「<strong>巡檢路徑導引</strong>」查看最短路徑。</li>
+                <li><span class="sub-num">步驟2.</span>點選待檢點位並掃碼（若對 <strong>DN22</strong> 上傳 <strong>DN42</strong> 條碼將觸發錯誤防呆攔截），填值送出。</li>
+                <li><span class="sub-num">步驟3.</span>亦可切至「<strong>清單檢查</strong>」，點擊 4 張狀態卡即時篩選設備送出（斷網亦支援離線暫存同步）。</li>
               </ul>
             </div>
           </div>
@@ -935,43 +935,40 @@
         </table>
       </div>
 
-      <!-- 六、一線檢查員實測回饋摘要 -->
+      <!-- 六、導入前後實務作業對照 -->
       <div>
-        <div class="section-title">六、一線檢查員實測回饋摘要（實測人數：<span contenteditable="true" class="placeholder">5</span> 人）</div>
-        <div class="card feedback-wide" style="padding: 11px 13px;">
-          <div>
-            <div class="feedback-bar-row">
-              <div class="feedback-bar-head">
-                <span>介面操作直覺度</span>
-                <span contenteditable="true">4.8 / 5.0</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill" style="width: 96%;"></div></div>
-            </div>
-            <div class="feedback-bar-row">
-              <div class="feedback-bar-head">
-                <span>巡檢與月報彙整省時有感</span>
-                <span contenteditable="true">4.9 / 5.0</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill" style="width: 98%;"></div></div>
-            </div>
-            <div class="feedback-bar-row" style="margin-bottom: 0;">
-              <div class="feedback-bar-head">
-                <span>願意持續導入日常巡檢作業</span>
-                <span contenteditable="true">100%</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill" style="width: 100%; background: var(--emerald);"></div></div>
-            </div>
-          </div>
-
-          <div style="display: flex; flex-direction: column; justify-content: center; gap: 6px;">
-            <div class="quote-box" style="margin-top: 0;" contenteditable="true">
-              <strong>同仁實測回饋 A：</strong>「以前找滅火器位置跟月底打 Excel 最耗時，現在看平面圖紅點逐一消掉、按一下就出月報，新人第一次巡檢也不會漏掉。」
-            </div>
-            <div class="quote-box" style="margin-top: 0;" contenteditable="true">
-              <strong>同仁實測回饋 B：</strong>「異常現場直接拍照存證，後續複檢改善前後對照一目了然，主管抽查不用再翻紙本資料夾。」
-            </div>
-          </div>
-        </div>
+        <div class="section-title">六、導入前後實務作業對照（傳統紙本 vs. FSIPPRO）</div>
+        <table contenteditable="true">
+          <thead>
+            <tr>
+              <th style="width: 19%;">作業項目</th>
+              <th style="width: 38%;">導入前（傳統紙本作業）</th>
+              <th style="width: 43%;">導入後（FSIPPRO 數位化作業）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>現場巡檢與定位</strong></td>
+              <td>依紙本清冊人工逐一尋找設備，廠區動線複雜、新人易漏檢。</td>
+              <td><strong>2D 平面圖紅／綠燈導航</strong>與最短路徑引導，掃碼 3 秒直達設備表單。</td>
+            </tr>
+            <tr>
+              <td><strong>數值判讀與稽核</strong></td>
+              <td>手寫勾選無即時公差檢核，易誤判且缺乏操作時間存證。</td>
+              <td><strong>5 大法規門檻自動比對</strong>，全程綁定帳號與時間戳記（斷網亦可離線暫存）。</td>
+            </tr>
+            <tr>
+              <td><strong>異常追蹤與結案</strong></td>
+              <td>口頭或通訊軟體回報，改善進度分散、缺少修繕前後對照證據。</td>
+              <td><strong>異常三照複檢閉環</strong>與常用改善片語，結案自動產出 A4《異常複檢處理單》。</td>
+            </tr>
+            <tr>
+              <td><strong>月度報表彙整</strong></td>
+              <td>月底人工逐筆回收紙本並謄寫 Excel，耗時費力且易產生錯漏。</td>
+              <td>查檢資料即時雲端彙整，<strong>一鍵匯出合規格式 .xlsx 月報</strong>供核章備查。</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
     </div>
 

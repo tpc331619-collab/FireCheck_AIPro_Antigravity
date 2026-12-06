@@ -12,11 +12,11 @@ export const calculateNextInspectionDate = (start: number, frequency: string, la
             return { value: 0, unit: 'date' };
         }
 
-        // 優先處理常見 UI 文字選項
-        if (freq === 'weekly') return { value: 7, unit: 'day' };
-        if (freq === 'monthly') return { value: 1, unit: 'month' };
-        if (freq === 'quarterly') return { value: 3, unit: 'month' };
-        if (freq === 'yearly') return { value: 1, unit: 'year' };
+        // 優先處理常見 UI 文字選項（同時相容中文頻率字串，避免解析失敗退回 1970/1/1）
+        if (freq === 'weekly' || freq === '每週' || freq === '每周') return { value: 7, unit: 'day' };
+        if (freq === 'monthly' || freq === '每月') return { value: 1, unit: 'month' };
+        if (freq === 'quarterly' || freq === '每季') return { value: 3, unit: 'month' };
+        if (freq === 'yearly' || freq === '每年') return { value: 1, unit: 'year' };
 
         // 處理特殊文字格式 (e.g. "2years")
         const num = parseInt(freq);

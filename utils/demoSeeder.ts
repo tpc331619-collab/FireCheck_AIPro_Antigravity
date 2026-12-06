@@ -255,7 +255,7 @@ export async function resetDemoSandbox(
             buildingName: spec.buildingName,
             name: spec.name,
             barcode: spec.barcode,
-            checkFrequency: '每月',
+            checkFrequency: 'monthly',
             checkStartDate: now - 90 * DAY,
             lifespan: '3年',
             equipmentCategory: spec.category,
