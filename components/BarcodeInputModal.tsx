@@ -61,8 +61,9 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
         }
 
         // 驗證邏輯：標註點編號 === 掃描/輸入的編號
-        if (barcode !== expectedBarcode) {
+        if (barcode.trim().toUpperCase() !== expectedBarcode.trim().toUpperCase()) {
             setValidationError(t('barcodeMismatch').replace('{expected}', expectedBarcode).replace('{actual}', barcode));
+            setInputMode('MANUAL');
             setIsValidating(false);
             return;
         }

@@ -2368,6 +2368,17 @@ return memberId;
     }
   },
 
+    async getAllOrganizations(): Promise<Organization[]> {
+      if (!db) return [];
+      try {
+        const snap = await getDocs(collection(db, 'organizations'));
+        return snap.docs.map(d => ({ ...(d.data() as any), id: d.id } as Organization));
+      } catch (e) {
+        console.warn('[StorageService] getAllOrganizations failed:', e);
+        return [];
+      }
+    },
+
     async getUserOrganizations(userId: string, email ?: string | null): Promise < Organization[] > {
       if(!db) return [];
       try {
@@ -2769,6 +2780,18 @@ console.log('[StorageService] Updated whitelist entry for', email);
   await deleteDoc(docRef);
   console.log('[StorageService] Attempted ID-based delete for', normalizedEmail);
 }
+
+    // 同步清理該帳號在 organizationMembers 的殘留成員紀錄
+    try {
+      const memberSnap = await getDocs(
+        query(collection(db, 'organizationMembers'), where('userEmail', '==', normalizedEmail))
+      );
+      if (!memberSnap.empty) {
+        await Promise.all(memberSnap.docs.map(d => deleteDoc(d.ref)));
+      }
+    } catch (memberErr) {
+      console.warn('[StorageService] Failed to cleanup organizationMembers on whitelist delete:', memberErr);
+    }
     } catch (e) {
   console.error('Delete whitelist error', e);
   throw e;

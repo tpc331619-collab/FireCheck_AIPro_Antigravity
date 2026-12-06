@@ -100,7 +100,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                 email: currentUser.email,
             }, DEMO_ORG_ID);
             await loadData();
-            setDemoStatusMsg(`✅ 已重置完成！共建立 ${res.equipmentCount} 具設備（含 4 紅燈待檢）、${res.abnormalPendingCount} 筆待複檢異常、${res.mapCount} 張示範平面圖與跨月歷史報表。`);
+            setDemoStatusMsg(`✅ 已重置完成！共建立 ${res.equipmentCount} 具設備（含 6 紅燈待檢）、${res.abnormalPendingCount} 筆待複檢異常、${res.mapCount} 張示範平面圖與近 3 個月正常/異常歷史報表。`);
         } catch (err: any) {
             console.error('Demo sandbox reset failed:', err);
             setDemoStatusMsg(`❌ 重置失敗：${err?.message || '請確認權限'}`);
@@ -156,9 +156,14 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
             const whitelist = await StorageService.getWhitelist();
             setUsers(whitelist);
 
-            // Fetch orgs of the current super admin to manage assignments.
-            const adminOrgs = await StorageService.getUserOrganizations(currentUser.uid);
-            setOrganizations(adminOrgs);
+            // Fetch all orgs (and merge user's orgs as fallback) so admin always sees Demo & all orgs
+            const [allOrgs, adminOrgs] = await Promise.all([
+                StorageService.getAllOrganizations(),
+                StorageService.getUserOrganizations(currentUser.uid, currentUser.email)
+            ]);
+            const orgMap = new Map<string, Organization>();
+            [...allOrgs, ...adminOrgs].forEach(o => orgMap.set(o.id, o));
+            setOrganizations(Array.from(orgMap.values()));
 
             await loadSystemSettings();
 
@@ -549,7 +554,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                             </span>
                                         </h3>
                                         <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                            只針對獨立組織「{DEMO_ORG_NAME}」初始化或重置示範資料（12 具設備含紅/黃/綠燈、2 筆待複檢異常、1 張平面圖、跨月報表），<strong>絕對不會影響正式場域資料</strong>。
+                                            只針對獨立組織「{DEMO_ORG_NAME}」初始化或重置示範資料（24 具設備含紅/黃/綠燈、3 筆待複檢與 2 筆已修復異常、2 張平面圖、近 3 個月正常與異常歷史報表），<strong>絕對不會影響正式場域資料</strong>。
                                         </p>
                                     </div>
                                     <button

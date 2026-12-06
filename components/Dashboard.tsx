@@ -1988,6 +1988,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 </button>
                                 <button
                                     type="button"
+                                    onClick={() => downloadDemoQrCode('DN23')}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors"
+                                    title="下載範例條碼 DN23 QR Code 圖檔，供無鏡頭桌機上傳掃碼測試"
+                                >
+                                    <QrCode className="w-3.5 h-3.5 text-cyan-300" />
+                                    <span>下載測試 QR (DN23)</span>
+                                </button>
+                                <button
+                                    type="button"
                                     disabled={isResettingDemoBanner}
                                     onClick={async () => {
                                         if (!window.confirm('確定要將示範區恢復為初始測試資料嗎？（約需 1～2 秒）')) return;

@@ -121,7 +121,49 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     // 巡檢導引狀態：記錄目前位置與是否開啟導引 HUD
     const [isNavActive, setIsNavActive] = useState(true);
     const [isHudCollapsed, setIsHudCollapsed] = useState(false);
+    const [hudOffset, setHudOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+    const hudDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
     const [showFullRoute, setShowFullRoute] = useState(false); // 預設只顯示「現在 ➔ 推薦下一個」，保持畫面極簡乾淨
+
+    const handleHudPointerDown = (e: React.PointerEvent, allowOnButton = false) => {
+        if (!allowOnButton && (e.target as HTMLElement).closest('button')) return;
+        e.stopPropagation();
+        hudDragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: hudOffset.x,
+            origY: hudOffset.y,
+            moved: false,
+        };
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    };
+
+    const handleHudPointerMove = (e: React.PointerEvent) => {
+        if (!hudDragRef.current) return;
+        const dx = e.clientX - hudDragRef.current.startX;
+        const dy = e.clientY - hudDragRef.current.startY;
+        if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+            hudDragRef.current.moved = true;
+        }
+        setHudOffset({
+            x: hudDragRef.current.origX + dx,
+            y: hudDragRef.current.origY + dy,
+        });
+    };
+
+    const handleHudPointerUp = (e: React.PointerEvent, onClickWhenNotDragged?: () => void) => {
+        if (!hudDragRef.current) return;
+        const wasMoved = hudDragRef.current.moved;
+        hudDragRef.current = null;
+        try {
+            (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+        } catch {
+            // ignore
+        }
+        if (!wasMoved && onClickWhenNotDragged) {
+            onClickWhenNotDragged();
+        }
+    };
     const [routeStepIndex, setRouteStepIndex] = useState(0); // 當前預覽站點索引
     const [userLocation, setUserLocation] = useState<{
         x: number;
@@ -1176,10 +1218,14 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             {/* 巡檢導引資訊卡 (HUD) */}
             {isNavActive && userLocation && (
                 isHudCollapsed ? (
-                    /* 手機收合狀態：僅佔用極小頂部單行空間，讓手機巡檢能完整看清圖面 */
+                    /* 手機收合狀態：僅佔用極小頂部單行空間，支援拖曳移動位置 */
                     <div
-                        onClick={() => setIsHudCollapsed(false)}
-                        className="absolute top-2 right-2 sm:right-4 z-40 bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl p-2 px-3 shadow-xl border border-slate-700/80 flex items-center justify-between gap-2.5 cursor-pointer active:scale-95 transition-all animate-in fade-in select-none"
+                        onPointerDown={(e) => handleHudPointerDown(e, true)}
+                        onPointerMove={handleHudPointerMove}
+                        onPointerUp={(e) => handleHudPointerUp(e, () => setIsHudCollapsed(false))}
+                        style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
+                        title="拖曳可移動位置；點擊可展開"
+                        className="absolute top-2 right-2 sm:right-4 z-40 bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl p-2 px-3 shadow-xl border border-slate-700/80 flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing touch-none select-none"
                     >
                         <div className="flex items-center gap-1.5 min-w-0">
                             <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
@@ -1196,10 +1242,20 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         </span>
                     </div>
                 ) : (
-                    /* 展開狀態：專注「目前所在」與「下一站推薦 + 實體照片小圖」 */
-                    <div className="absolute top-2 left-2 right-2 sm:top-4 sm:left-auto sm:right-4 sm:w-[420px] z-40 bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl sm:rounded-3xl p-3 sm:p-3.5 shadow-2xl border border-slate-700/80 animate-in fade-in slide-in-from-top-2 duration-200">
-                        {/* 頂部微縮列 */}
-                        <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-800 mb-2">
+                    /* 展開狀態：專注「目前所在」與「下一站推薦 + 實體照片小圖」，頂部列可拖曳移動 */
+                    <div
+                        style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
+                        className="absolute top-2 left-2 right-2 sm:top-4 sm:left-auto sm:right-4 sm:w-[420px] z-40 bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl sm:rounded-3xl p-3 sm:p-3.5 shadow-2xl border border-slate-700/80 select-none"
+                    >
+                        {/* 頂部微縮列（按住可拖曳移動位置，雙擊歸位） */}
+                        <div
+                            onPointerDown={(e) => handleHudPointerDown(e)}
+                            onPointerMove={handleHudPointerMove}
+                            onPointerUp={(e) => handleHudPointerUp(e)}
+                            onDoubleClick={() => setHudOffset({ x: 0, y: 0 })}
+                            title="按住拖曳可移動導引視窗（雙擊歸回右上角）"
+                            className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-800 mb-2 cursor-grab active:cursor-grabbing touch-none"
+                        >
                             <div className="flex items-center gap-2 min-w-0">
                                 <Crosshair className="w-4 h-4 text-blue-400 shrink-0" />
                                 <span className="font-extrabold text-xs sm:text-sm text-white shrink-0">巡檢路徑導引</span>

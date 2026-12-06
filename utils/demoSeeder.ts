@@ -26,25 +26,21 @@ export const DEMO_ORG_ID = 'demo-judge-sandbox';
 export const DEMO_ORG_NAME = '評審體驗示範中心 (Demo)';
 
 // 產生乾淨的 SVG 平面圖 Data URI（無外部圖床與 CORS 風險）
-const buildDemoFloorPlanSvg = (): string => {
+const buildDemoFloorPlanSvg = (title: string, subTitle: string): string => {
     const svg = `
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620">
   <rect width="1000" height="620" fill="#ffffff"/>
-  <!-- 外牆框 -->
   <rect x="60" y="50" width="880" height="500" fill="#f8fafc" stroke="#1e293b" stroke-width="6"/>
-  <!-- 左側油品倉庫隔間 -->
   <rect x="60" y="50" width="240" height="310" fill="#f1f5f9" stroke="#334155" stroke-width="4"/>
-  <text x="180" y="195" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="bold" fill="#475569">油品倉庫區</text>
-  <!-- 中央主倉貨架柱位 -->
+  <text x="180" y="195" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="bold" fill="#475569">${subTitle}</text>
   <g fill="#cbd5e1" stroke="#64748b" stroke-width="2">
     <rect x="420" y="140" width="20" height="20"/><rect x="580" y="140" width="20" height="20"/><rect x="740" y="140" width="20" height="20"/>
     <rect x="420" y="280" width="20" height="20"/><rect x="580" y="280" width="20" height="20"/><rect x="740" y="280" width="20" height="20"/>
     <rect x="420" y="420" width="20" height="20"/><rect x="580" y="420" width="20" height="20"/><rect x="740" y="420" width="20" height="20"/>
   </g>
-  <!-- 下方逃生通道與大門 -->
   <line x1="300" y1="360" x2="940" y2="360" stroke="#94a3b8" stroke-width="2" stroke-dasharray="10 8"/>
-  <text x="620" y="240" text-anchor="middle" font-family="sans-serif" font-size="28" font-weight="bold" fill="#94a3b8">主倉 1F 作業區 (示範平面圖)</text>
-  <text x="500" y="592" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="bold" fill="#334155">FSIPPRO 評審示範場域平面圖</text>
+  <text x="620" y="240" text-anchor="middle" font-family="sans-serif" font-size="28" font-weight="bold" fill="#94a3b8">${title}</text>
+  <text x="500" y="592" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="bold" fill="#334155">FSIPPRO 評審示範場域平面圖（去識別化合成圖資）</text>
 </svg>`.trim();
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
@@ -81,10 +77,9 @@ async function deleteCollectionByOrg(collectionName: string, orgId: string): Pro
     const snap = await getDocs(query(collection(db, collectionName), where('organizationId', '==', orgId)));
     if (snap.empty) return;
 
-    // 若是 reports，先刪子集合 items
-    if (collectionName === 'reports') {
+    if (collectionName === 'reports' || collectionName.startsWith('reports_')) {
         for (const rDoc of snap.docs) {
-            const itemsSnap = await getDocs(collection(db, 'reports', rDoc.id, 'items'));
+            const itemsSnap = await getDocs(collection(db, collectionName, rDoc.id, 'items'));
             if (!itemsSnap.empty) {
                 for (let i = 0; i < itemsSnap.docs.length; i += 400) {
                     const batch = writeBatch(db);
@@ -142,7 +137,6 @@ export async function resetDemoSandbox(
             { merge: true }
         );
 
-        // 2. 確保目前操作者已加入 Demo 組織
         const memberSnap = await getDocs(
             query(
                 collection(db, 'organizationMembers'),
@@ -160,25 +154,54 @@ export async function resetDemoSandbox(
                 joinedAt: now,
             });
         }
+
+        // 清理已不在白名單或重複的 Demo 組織成員紀錄
+        const [allDemoMembers, whitelistSnap] = await Promise.all([
+            getDocs(query(collection(db, 'organizationMembers'), where('organizationId', '==', DEMO_ORG_ID))),
+            getDocs(collection(db, 'whitelist')),
+        ]);
+        const validEmails = new Set(
+            whitelistSnap.docs.map(d => String(d.data().email || d.id).trim().toLowerCase())
+        );
+        if (currentUser.email) validEmails.add(currentUser.email.trim().toLowerCase());
+
+        const seenEmails = new Set<string>();
+        const memberCleanupBatch = writeBatch(db);
+        let hasCleanup = false;
+        allDemoMembers.docs.forEach((mDoc) => {
+            const email = String(mDoc.data().userEmail || '').trim().toLowerCase();
+            if (!email || !validEmails.has(email) || seenEmails.has(email)) {
+                memberCleanupBatch.delete(mDoc.ref);
+                hasCleanup = true;
+            } else {
+                seenEmails.add(email);
+            }
+        });
+        if (hasCleanup) {
+            await memberCleanupBatch.commit();
+        }
     } catch (e) {
         console.warn('[DemoSeeder] Skip org/member upsert (likely non-admin judge):', e);
     }
 
-    // 3. 清空 Demo 組織舊資料（不動任何其他組織）
+    // 2. 清空 Demo 組織舊資料（不動任何其他組織）
+    const currentYear = new Date().getFullYear();
     await deleteCollectionByOrg('equipments', DEMO_ORG_ID);
     await deleteCollectionByOrg('abnormalRecords', DEMO_ORG_ID);
     await deleteCollectionByOrg('maps', DEMO_ORG_ID);
     await deleteCollectionByOrg('health', DEMO_ORG_ID);
+    await deleteCollectionByOrg(`reports_${currentYear}`, DEMO_ORG_ID);
+    await deleteCollectionByOrg(`reports_${currentYear - 1}`, DEMO_ORG_ID);
     await deleteCollectionByOrg('reports', DEMO_ORG_ID);
 
-    // 4. 寫入設備分類結構
+    // 3. 寫入設備分類結構
     const hierarchy: EquipmentHierarchy = {
         '滅火設備': ['乾粉滅火器', '二氧化碳滅火器', '室內消防栓'],
-        '警報與避難': ['緊急照明燈', '出口標示燈'],
+        '警報與避難': ['火警自動警報設備', '緊急照明燈', '出口標示燈'],
     };
     await setDoc(doc(db, 'hierarchies', DEMO_ORG_ID), hierarchy);
 
-    // 5. 寫入 12 具示範設備（4 紅燈待檢 + 2 黃燈預警 + 6 綠燈完成）
+    // 4. 寫入 24 具示範設備（6 紅燈待檢 + 4 黃燈預警 + 14 綠燈完成）
     const equipSpecs: Array<{
         id: string;
         barcode: string;
@@ -189,21 +212,35 @@ export async function resetDemoSandbox(
         daysAgo: number;
         tags?: string[];
     }> = [
-        // 4 紅燈待檢查 (>30 天)
+        // 6 紅燈待檢查 (>30 天)
         { id: 'demo_dn42', barcode: 'DN42', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 42, tags: ['#重點區域'] },
         { id: 'demo_dn43', barcode: 'DN43', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 38 },
         { id: 'demo_dn23', barcode: 'DN23', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 35, tags: ['#高風險'] },
         { id: 'demo_dn10', barcode: 'DN10', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 33 },
-        // 2 黃燈可提前檢 (22 天)
+        { id: 'demo_dn51', barcode: 'DN51', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 36 },
+        { id: 'demo_el02', barcode: 'EL02', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 34 },
+
+        // 4 黃燈可提前檢 (21~24 天)
         { id: 'demo_dn44', barcode: 'DN44', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 22 },
         { id: 'demo_dn22', barcode: 'DN22', name: '二氧化碳滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 21 },
-        // 6 綠燈已完成 (2 天前)
+        { id: 'demo_ex01', barcode: 'EX01', name: '出口標示燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 23 },
+        { id: 'demo_al01', barcode: 'AL01', name: '火警自動警報設備', category: '警報與避難', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 24 },
+
+        // 14 綠燈已完成 (1~4 天前)
         { id: 'demo_dn41', barcode: 'DN41', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
         { id: 'demo_dn11', barcode: 'DN11', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 2 },
         { id: 'demo_dn15', barcode: 'DN15', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
-        { id: 'demo_dn16', barcode: 'DN16', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
+        { id: 'demo_dn16', barcode: 'DN16', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 3 },
         { id: 'demo_cn07', barcode: 'CN07', name: '二氧化碳滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
-        { id: 'demo_cn08', barcode: 'CN08', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
+        { id: 'demo_cn08', barcode: 'CN08', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 3 },
+        { id: 'demo_dn52', barcode: 'DN52', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 1 },
+        { id: 'demo_dn53', barcode: 'DN53', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 1 },
+        { id: 'demo_dn54', barcode: 'DN54', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 2 },
+        { id: 'demo_dn55', barcode: 'DN55', name: '二氧化碳滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 2 },
+        { id: 'demo_ex02', barcode: 'EX02', name: '出口標示燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 3 },
+        { id: 'demo_el01', barcode: 'EL01', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 2 },
+        { id: 'demo_dn24', barcode: 'DN24', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 4 },
+        { id: 'demo_al02', barcode: 'AL02', name: '火警自動警報設備', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 2 },
     ];
 
     const equipBatch = writeBatch(db);
@@ -232,7 +269,7 @@ export async function resetDemoSandbox(
     });
     await equipBatch.commit();
 
-    // 6. 寫入異常複檢紀錄（2 筆待複檢 + 1 筆已修復）
+    // 5. 寫入異常複檢紀錄（3 筆待複檢 + 2 筆已修復）
     const abnormalSeeds: Array<Omit<AbnormalRecord, 'id'>> = [
         {
             userId: currentUser.uid,
@@ -274,35 +311,73 @@ export async function resetDemoSandbox(
         {
             userId: currentUser.uid,
             organizationId: DEMO_ORG_ID,
+            equipmentId: `${DEMO_ORG_ID}_demo_dn51`,
+            equipmentName: '乾粉滅火器',
+            barcode: 'DN51',
+            siteName: '示範儲運中心',
+            buildingName: '主倉2F',
+            inspectionDate: now - 4 * DAY,
+            abnormalItems: ['安全插梢與封條完整'],
+            abnormalReason: '安全插梢脫落，現場已先標示待補封條',
+            abnormalValue: '異常',
+            status: 'pending',
+            abnormalPhotoUrl: buildDemoPhotoSvg('DN51 插梢脫落異常現場', '#ef4444'),
+            createdAt: now - 4 * DAY,
+            updatedAt: now - 4 * DAY,
+        },
+        {
+            userId: currentUser.uid,
+            organizationId: DEMO_ORG_ID,
             equipmentId: `${DEMO_ORG_ID}_demo_dn15`,
             equipmentName: '乾粉滅火器',
             barcode: 'DN15',
             siteName: '示範儲運中心',
             buildingName: '主倉1F',
-            inspectionDate: now - 10 * DAY,
+            inspectionDate: now - 12 * DAY,
             abnormalItems: ['安全插梢與封條完整'],
             abnormalReason: '原塑膠封條斷裂遺失',
             abnormalValue: '異常',
             status: 'fixed',
-            fixedDate: now - 8 * DAY,
+            fixedDate: now - 10 * DAY,
             fixedCategory: '更換耗材配件',
             fixedNotes: '已補裝全新安全插梢與鉛封並確認壓力正常',
             abnormalPhotoUrl: buildDemoPhotoSvg('DN15 改善前：封條缺失', '#f97316'),
             fixedPhotoUrl: buildDemoPhotoSvg('DN15 改善後：已換新封條', '#10b981'),
-            createdAt: now - 10 * DAY,
-            updatedAt: now - 8 * DAY,
+            createdAt: now - 12 * DAY,
+            updatedAt: now - 10 * DAY,
+        },
+        {
+            userId: currentUser.uid,
+            organizationId: DEMO_ORG_ID,
+            equipmentId: `${DEMO_ORG_ID}_demo_dn11`,
+            equipmentName: '室內消防栓',
+            barcode: 'DN11',
+            siteName: '示範儲運中心',
+            buildingName: '油品倉庫1F',
+            inspectionDate: now - 18 * DAY,
+            abnormalItems: ['水帶與瞄子接頭完整'],
+            abnormalReason: '水帶接頭墊片老化滲水',
+            abnormalValue: '異常',
+            status: 'fixed',
+            fixedDate: now - 15 * DAY,
+            fixedCategory: '現場維修調整',
+            fixedNotes: '已更換耐壓橡膠墊片並複測無漏水',
+            abnormalPhotoUrl: buildDemoPhotoSvg('DN11 改善前：接頭滲水', '#f97316'),
+            fixedPhotoUrl: buildDemoPhotoSvg('DN11 改善後：已更換墊片', '#10b981'),
+            createdAt: now - 18 * DAY,
+            updatedAt: now - 15 * DAY,
         },
     ];
     for (const rec of abnormalSeeds) {
         await addDoc(collection(db, 'abnormalRecords'), rec);
     }
 
-    // 7. 寫入示範平面圖與 10 個標記點位
-    const mapPayload: Omit<EquipmentMap, 'id'> = {
+    // 6. 寫入 2 張示範平面圖與點位
+    const map1: Omit<EquipmentMap, 'id'> = {
         userId: currentUser.uid,
         organizationId: DEMO_ORG_ID,
         name: '示範主倉 1F & 油品室平面圖',
-        imageUrl: buildDemoFloorPlanSvg(),
+        imageUrl: buildDemoFloorPlanSvg('主倉 1F 作業區 (示範平面圖)', '油品倉庫區'),
         rotation: 0,
         updatedAt: now,
         markers: [
@@ -318,16 +393,35 @@ export async function resetDemoSandbox(
             { id: 'm_cn07', equipmentId: 'CN07', x: 86, y: 32 },
         ],
     };
-    await addDoc(collection(db, 'maps'), mapPayload);
+    const map2: Omit<EquipmentMap, 'id'> = {
+        userId: currentUser.uid,
+        organizationId: DEMO_ORG_ID,
+        name: '示範主倉 2F 平面圖',
+        imageUrl: buildDemoFloorPlanSvg('主倉 2F 儲區 (示範平面圖)', '電氣機房'),
+        rotation: 0,
+        updatedAt: now - DAY,
+        markers: [
+            { id: 'm2_dn51', equipmentId: 'DN51', x: 22, y: 30 },
+            { id: 'm2_dn52', equipmentId: 'DN52', x: 42, y: 30 },
+            { id: 'm2_dn53', equipmentId: 'DN53', x: 64, y: 30 },
+            { id: 'm2_dn54', equipmentId: 'DN54', x: 82, y: 42 },
+            { id: 'm2_dn55', equipmentId: 'DN55', x: 35, y: 66 },
+            { id: 'm2_el02', equipmentId: 'EL02', x: 56, y: 66 },
+            { id: 'm2_ex01', equipmentId: 'EX01', x: 76, y: 70 },
+            { id: 'm2_al02', equipmentId: 'AL02', x: 18, y: 72 },
+        ],
+    };
+    await addDoc(collection(db, 'maps'), map1);
+    await addDoc(collection(db, 'maps'), map2);
 
-    // 8. 寫入 2 筆效期追蹤指標
+    // 7. 寫入 4 筆效期追蹤指標
     const healthSeeds: Array<Omit<HealthIndicator, 'id'>> = [
         {
             userId: currentUser.uid,
             organizationId: DEMO_ORG_ID,
             buildingName: '主倉1F',
             equipmentName: '乾粉滅火器藥劑效期',
-            startDate: new Date(now - 300 * DAY).toISOString().slice(0, 10),
+            startDate: new Date(now - 340 * DAY).toISOString().slice(0, 10),
             endDate: new Date(now + 25 * DAY).toISOString().slice(0, 10),
             updatedAt: now,
         },
@@ -340,49 +434,135 @@ export async function resetDemoSandbox(
             endDate: new Date(now + 185 * DAY).toISOString().slice(0, 10),
             updatedAt: now,
         },
+        {
+            userId: currentUser.uid,
+            organizationId: DEMO_ORG_ID,
+            buildingName: '主倉2F',
+            equipmentName: '緊急照明燈備援電池換新',
+            startDate: new Date(now - 90 * DAY).toISOString().slice(0, 10),
+            endDate: new Date(now + 275 * DAY).toISOString().slice(0, 10),
+            updatedAt: now,
+        },
+        {
+            userId: currentUser.uid,
+            organizationId: DEMO_ORG_ID,
+            buildingName: '主倉2F',
+            equipmentName: '火警受信總機年度校正',
+            startDate: new Date(now - 260 * DAY).toISOString().slice(0, 10),
+            endDate: new Date(now + 105 * DAY).toISOString().slice(0, 10),
+            updatedAt: now,
+        },
     ];
     for (const h of healthSeeds) {
         await addDoc(collection(db, 'health'), h);
     }
 
-    // 9. 寫入 2 份歷史巡檢報表（本月 + 上月），讓「歷史資料」與「匯出 Excel 月報」立即可用
-    const buildItems = (ts: number): InspectionItem[] =>
-        equipSpecs.slice(6).map((spec, idx) => ({
-            id: `demo_item_${ts}_${idx}`,
-            equipmentId: `${DEMO_ORG_ID}_${spec.id}`,
-            type: spec.name,
-            name: spec.name,
-            barcode: spec.barcode,
-            checkFrequency: '每月',
-            location: `${spec.siteName} - ${spec.buildingName}`,
-            status: InspectionStatus.Normal,
-            checkPoints: { chk_gauge: true, chk_pin: true, chk_hose: true, chk_pressure: 0.85 },
-            notes: '現場壓力與外觀正常',
-            lastUpdated: ts,
-            inspectionDate: ts,
-        }));
+    // 8. 寫入近 3 個月歷史巡檢報表（同時含「正常」「異常」「已改善」明細，共約 40 筆紀錄）
+    const toHistoryItem = (
+        spec: typeof equipSpecs[number],
+        ts: number,
+        idx: number,
+        status: InspectionStatus,
+        notes: string,
+        pressureVal: number,
+        abnormalItems?: string[]
+    ): InspectionItem => ({
+        id: `demo_item_${ts}_${idx}`,
+        equipmentId: `${DEMO_ORG_ID}_${spec.id}`,
+        type: spec.name,
+        name: spec.name,
+        barcode: spec.barcode,
+        checkFrequency: '每月',
+        location: `${spec.siteName} - ${spec.buildingName}`,
+        status,
+        checkPoints: {
+            chk_gauge: status !== InspectionStatus.Abnormal,
+            chk_pin: true,
+            chk_hose: status !== InspectionStatus.Abnormal,
+            chk_pressure: pressureVal,
+        },
+        checkResults: [
+            { name: '壓力錶指針位於綠色區域', value: status !== InspectionStatus.Abnormal },
+            { name: '安全插梢與封條完整', value: true },
+            { name: '蓄壓壓力值 (MPa)', value: pressureVal, threshold: '0.7 - 0.98', unit: 'MPa' },
+        ],
+        notes,
+        ...(abnormalItems ? { abnormalItems } : {}),
+        ...(status === InspectionStatus.Fixed ? { repairDate: ts + DAY, repairNotes: '已完成更換耗材與複檢確認' } : {}),
+        lastUpdated: ts,
+        inspectionDate: ts,
+    });
 
-    const thisMonthTs = now - 2 * DAY;
-    const lastMonthTs = now - 32 * DAY;
+    const reportPlans: Array<{
+        ts: number;
+        buildingName: string;
+        inspectorName: string;
+        overallStatus: 'Pass' | 'Fail';
+        items: InspectionItem[];
+    }> = [
+        // 本月（含正常 + 2 筆異常）
+        {
+            ts: now - 2 * DAY,
+            buildingName: '示範儲運中心 - 本月定期巡檢',
+            inspectorName: '示範檢查員 A',
+            overallStatus: 'Fail',
+            items: [
+                ...equipSpecs.slice(10, 18).map((s, i) => toHistoryItem(s, now - 2 * DAY, i, InspectionStatus.Normal, '外觀與壓力正常', 0.86)),
+                toHistoryItem(equipSpecs[0], now - 3 * DAY, 90, InspectionStatus.Abnormal, '壓力錶指針偏低 (0.55 MPa)', 0.55, ['壓力錶指針位於綠色區域', '蓄壓壓力值 (MPa)']),
+                toHistoryItem(equipSpecs[2], now - 2 * DAY, 91, InspectionStatus.Abnormal, '噴射軟管接頭老化龜裂', 0.84, ['噴嘴及皮管無龜裂阻塞']),
+            ],
+        },
+        // 本月（主倉2F 已修復＋正常）
+        {
+            ts: now - 10 * DAY,
+            buildingName: '主倉2F - 月初複檢存檔',
+            inspectorName: '示範檢查員 B',
+            overallStatus: 'Pass',
+            items: [
+                ...equipSpecs.slice(16, 23).map((s, i) => toHistoryItem(s, now - 10 * DAY, i, InspectionStatus.Normal, '設備功能正常', 0.88)),
+                toHistoryItem(equipSpecs[12], now - 12 * DAY, 92, InspectionStatus.Fixed, '[異常複檢 - 已修復] 已補裝全新安全插梢與鉛封', 0.87, ['安全插梢與封條完整']),
+            ],
+        },
+        // 上個月（含已修復異常 + 正常）
+        {
+            ts: now - 32 * DAY,
+            buildingName: '示範儲運中心 - 上月全區巡檢',
+            inspectorName: '示範檢查員 A',
+            overallStatus: 'Pass',
+            items: [
+                ...equipSpecs.slice(0, 10).map((s, i) => toHistoryItem(s, now - 32 * DAY, i, InspectionStatus.Normal, '例行巡檢合格', 0.85)),
+                toHistoryItem(equipSpecs[11], now - 32 * DAY, 93, InspectionStatus.Fixed, '[異常複檢 - 已修復] 水帶接頭墊片更換完成', 0.9, ['水帶與瞄子接頭完整']),
+            ],
+        },
+        // 前兩個月（全數正常存檔）
+        {
+            ts: now - 62 * DAY,
+            buildingName: '示範儲運中心 - 前兩月存檔',
+            inspectorName: '示範檢查員 B',
+            overallStatus: 'Pass',
+            items: equipSpecs.slice(0, 12).map((s, i) => toHistoryItem(s, now - 62 * DAY, i, InspectionStatus.Normal, '月度巡檢正常', 0.89)),
+        },
+    ];
 
-    for (const [ts, label] of [
-        [thisMonthTs, '示範主倉 1F (本月巡檢)'],
-        [lastMonthTs, '示範主倉 1F (上月存檔)'],
-    ] as const) {
-        const items = buildItems(ts);
-        const reportRef = await addDoc(collection(db, 'reports'), {
+    for (const plan of reportPlans) {
+        const passed = plan.items.filter(i => i.status === InspectionStatus.Normal).length;
+        const failed = plan.items.filter(i => i.status === InspectionStatus.Abnormal).length;
+        const fixed = plan.items.filter(i => i.status === InspectionStatus.Fixed).length;
+        const reportYear = new Date(plan.ts).getFullYear();
+        const reportCollectionName = `reports_${reportYear}`;
+        const reportRef = await addDoc(collection(db, reportCollectionName), {
             userId: currentUser.uid,
             organizationId: DEMO_ORG_ID,
-            buildingName: label,
-            inspectorName: '示範檢查員 A',
-            date: ts,
-            overallStatus: 'Pass',
+            buildingName: plan.buildingName,
+            inspectorName: plan.inspectorName,
+            date: plan.ts,
+            overallStatus: plan.overallStatus,
             archived: true,
-            stats: { total: items.length, passed: items.length, failed: 0, fixed: 0, others: 0 },
+            stats: { total: plan.items.length, passed, failed, fixed, others: 0 },
         });
         const itemBatch = writeBatch(db);
-        items.forEach((it) => {
-            itemBatch.set(doc(db!, 'reports', reportRef.id, 'items', it.id), it);
+        plan.items.forEach((it) => {
+            itemBatch.set(doc(db!, reportCollectionName, reportRef.id, 'items', it.id), it);
         });
         await itemBatch.commit();
     }
@@ -391,8 +571,8 @@ export async function resetDemoSandbox(
         orgId: DEMO_ORG_ID,
         orgName: DEMO_ORG_NAME,
         equipmentCount: equipSpecs.length,
-        abnormalPendingCount: 2,
-        mapCount: 1,
+        abnormalPendingCount: 3,
+        mapCount: 2,
     };
 }
 
