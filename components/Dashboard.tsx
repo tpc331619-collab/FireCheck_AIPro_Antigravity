@@ -25,6 +25,7 @@ const BarcodeInputModal = lazy(() => import('./BarcodeInputModal'));
 const EquipmentPassportModal = lazy(() => import('./EquipmentPassportModal'));
 const AdminDashboard = lazy(() => import('./AdminDashboard'));
 const GuestShareModal = lazy(() => import('./GuestShareModal'));
+const EquipmentLocatorModal = lazy(() => import('./EquipmentLocatorModal'));
 const MapViewInspection = lazy(() => import('./MapViewInspection'));
 const AbnormalRecheckList = lazy(() => import('./AbnormalRecheckList'));
 const HistoryTable = lazy(() => import('./HistoryTable'));
@@ -530,6 +531,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [expandedHealthIds, setExpandedHealthIds] = useState<Set<string>>(new Set());
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isGuestShareModalOpen, setIsGuestShareModalOpen] = useState(false);
+    const [isEquipmentLocatorOpen, setIsEquipmentLocatorOpen] = useState(false);
     const systemSettings = systemSettingsFromProps || { allowGuestView: false };
 
     // 每次打開效期追蹤彈窗時，預設保持所有項目閉合不展開
@@ -2700,7 +2702,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 2.9.4
+                                    V 2.9.5
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className={`font-mono font-semibold tracking-tight ${isDarkBg ? 'text-white/90' : 'text-slate-600'}`}>
@@ -3340,6 +3342,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                             </div>
                         )
                     }
+
+                    {/* FAB (Quick Equipment Map Locator - Positioned right above Barcode Scan FAB) */}
+                    {(!user.isGuest ? (isAdmin || systemSettings?.allowInspectorEquipmentLocator !== false) : systemSettings?.allowGuestEquipmentLocator === true) && (
+                        <button
+                            onClick={() => setIsEquipmentLocatorOpen(true)}
+                            className="fixed bottom-[6.5rem] right-8 w-14 h-14 rounded-full shadow-2xl flex items-center justify-center text-white bg-gradient-to-br from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 hover:scale-105 active:scale-95 transition-all z-30 ring-4 ring-white/50 cursor-pointer"
+                            title="找尋設備"
+                            aria-label="找尋設備"
+                        >
+                            <MapPinned className="w-6 h-6" />
+                        </button>
+                    )}
 
                     {/* FAB (Quick Barcode Scan for Equipment Passport) */}
                     {(!user.isGuest ? (isAdmin || systemSettings?.allowInspectorQuickSearch !== false) : systemSettings?.allowGuestQuickSearch !== false) && (
@@ -4940,13 +4954,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                     <User className="w-3.5 h-3.5" />
                                                     {t('sectionGuestAccess')}
                                                 </label>
-                                                <button
-                                                    onClick={() => setIsGuestShareModalOpen(true)}
-                                                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200/80 rounded-lg text-xs font-bold transition-all active:scale-95"
-                                                >
-                                                    <QrCode className="w-3.5 h-3.5" />
-                                                    訪客通行 QR 碼
-                                                </button>
                                             </div>
                                             <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-100 transition-colors hover:border-slate-300">
                                                 <div>
@@ -4958,6 +4965,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                         type="checkbox"
                                                         checked={systemSettings?.allowGuestQuickSearch ?? true}
                                                         onChange={(e) => handleSaveSystemSettings({ ...systemSettings, allowGuestQuickSearch: e.target.checked })}
+                                                        className="sr-only peer"
+                                                    />
+                                                    <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-slate-600"></div>
+                                                </label>
+                                            </div>
+                                            <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-100 transition-colors hover:border-slate-300">
+                                                <div>
+                                                    <div className="font-bold text-slate-700 text-sm">允許訪客使用找尋設備</div>
+                                                    <div className="text-[10px] text-slate-400 mt-0.5">允許訪客透過右下角定位按鈕輸入條碼查看設備平面圖位置</div>
+                                                </div>
+                                                <label className="relative inline-flex items-center cursor-pointer ml-4">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={systemSettings?.allowGuestEquipmentLocator ?? false}
+                                                        onChange={(e) => handleSaveSystemSettings({ ...systemSettings, allowGuestEquipmentLocator: e.target.checked })}
                                                         className="sr-only peer"
                                                     />
                                                     <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-slate-600"></div>
@@ -5048,6 +5070,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                         </label>
                                                     </div>
                                                 ))}
+                                                <div className="flex items-center justify-between p-3 bg-white rounded-xl border border-slate-100 transition-colors hover:border-blue-200">
+                                                    <div>
+                                                        <div className="font-bold text-slate-700 text-sm">找尋設備</div>
+                                                        <div className="text-[10px] text-slate-400 mt-0.5">允許檢查員使用右下角定位按鈕輸入條碼查詢平面圖位置</div>
+                                                    </div>
+                                                    <label className="relative inline-flex items-center cursor-pointer ml-4">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={systemSettings?.allowInspectorEquipmentLocator ?? true}
+                                                            onChange={(e) => handleSaveSystemSettings({ ...systemSettings, allowInspectorEquipmentLocator: e.target.checked })}
+                                                            className="sr-only peer"
+                                                        />
+                                                        <div className="w-10 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                                                    </label>
+                                                </div>
                                             </div>
                                         </div>
 
@@ -5532,6 +5569,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                 onSave={handleSaveCardOrder}
                 onReset={handleResetCardOrder}
             />
+
+            {/* Quick Equipment Map Locator Modal */}
+            {isEquipmentLocatorOpen && (
+                <Suspense fallback={null}>
+                    <EquipmentLocatorModal
+                        isOpen={isEquipmentLocatorOpen}
+                        onClose={() => setIsEquipmentLocatorOpen(false)}
+                        user={user}
+                        equipmentList={equipment}
+                    />
+                </Suspense>
+            )}
 
             {/* Guest Share Pass QR Code Modal */}
             {isGuestShareModalOpen && (

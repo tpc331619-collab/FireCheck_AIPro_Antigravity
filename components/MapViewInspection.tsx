@@ -123,7 +123,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     const [isHudCollapsed, setIsHudCollapsed] = useState(false);
     const [hudOffset, setHudOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
     const hudDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
-    const [showFullRoute, setShowFullRoute] = useState(false); // 預設只顯示「現在 ➔ 推薦下一個」，保持畫面極簡乾淨
+    const [showFullRoute, setShowFullRoute] = useState(false); // 預設關閉全路徑，只顯示「目前所在 ➔ 下一站」，需要時可手動開啟全路徑
 
     const handleHudPointerDown = (e: React.PointerEvent, allowOnButton = false) => {
         if (!allowOnButton && (e.target as HTMLElement).closest('button')) return;
@@ -194,6 +194,8 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     const [rotation, setRotation] = useState(0);
     const [position, setPosition] = useState({ x: 0, y: 0 });
     const [isDragging, setIsDragging] = useState(false);
+    const [focusedMarkerKey, setFocusedMarkerKey] = useState<string | null>(null);
+    const preFocusViewRef = useRef<{ zoom: number; position: { x: number; y: number } } | null>(null);
     const dragStartRef = useRef({ x: 0, y: 0 });
 
     const imageContainerRef = useRef<HTMLDivElement>(null);
@@ -248,8 +250,8 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
 
         const today = new Date().setHours(0, 0, 0, 0);
 
-        // 收集所有今日未巡檢的設備標記 (排除當前所在標記)
-        let unvisited = currentMap.markers
+        // 收集今日未巡檢且非綠燈（不需檢查）的設備標記（排除當前所在標記）
+        const candidates = currentMap.markers
             .filter(m => m.id !== userLocation.markerId && m.equipmentId)
             .map(m => {
                 const eq = allEquipment.find(e => e.barcode === m.equipmentId || e.id === m.equipmentId);
@@ -260,8 +262,19 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                 const isDoneToday = reports.some(r =>
                     r.date >= today && (r.items || []).some((i: any) => i.equipmentId === item.eq!.id)
                 ) || !!inspectedOverrides[item.marker.equipmentId] || !!inspectedOverrides[item.eq.id];
-                return !isDoneToday;
+                if (isDoneToday) return false;
+
+                // 排除「不需檢查 (綠燈)」與「已完成」
+                const freqStatus = getFrequencyStatus(item.eq, lightSettings);
+                if (freqStatus === 'UNNECESSARY' || freqStatus === 'COMPLETED') return false;
+                return true;
             });
+
+        // 若場內有「紅燈（需檢查）」，優先僅導引紅燈設備；全部紅燈檢完後再導引「黃燈（可提前檢查）」
+        const pendingRed = candidates.filter(
+            item => getFrequencyStatus(item.eq, lightSettings) === 'PENDING'
+        );
+        let unvisited = pendingRed.length > 0 ? pendingRed : candidates;
 
         if (unvisited.length === 0) return [];
 
@@ -294,16 +307,45 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
 
         return route;
-    }, [userLocation, currentMap, allEquipment, reports, inspectedOverrides]);
+    }, [userLocation, currentMap, allEquipment, reports, inspectedOverrides, lightSettings]);
 
     const nextTarget = inspectionRoute.length > 0 ? inspectionRoute[0] : null;
     const activeTarget = inspectionRoute[routeStepIndex] || nextTarget;
 
-    const focusMarker = (targetX: number, targetY: number) => {
-        const dx = (50 - targetX) * 4;
-        const dy = (50 - targetY) * 4;
-        setPosition({ x: dx, y: dy });
-        setZoom(1.5);
+    const focusMarker = (targetX: number, targetY: number, markerKey?: string) => {
+        const key = markerKey || `${targetX},${targetY}`;
+        // 若目前正處於該目標的聚焦特寫狀態，再按一次即恢復原本大小與位置
+        if (focusedMarkerKey === key && zoom > 1.8) {
+            const prev = preFocusViewRef.current || { zoom: 1, position: { x: 0, y: 0 } };
+            setZoom(prev.zoom);
+            setPosition(prev.position);
+            setFocusedMarkerKey(null);
+            preFocusViewRef.current = null;
+            return;
+        }
+
+        // 首次聚焦前先記住原本視角
+        if (!focusedMarkerKey) {
+            preFocusViewRef.current = { zoom, position };
+        }
+
+        const targetZoom = 2.4;
+        const el = imageContainerRef.current;
+        if (el) {
+            const w = el.clientWidth;
+            const h = el.clientHeight;
+            // 依據目前旋轉角度換算目標點相對於圖面中心的偏移量，精準平移到畫面正中央
+            const rawDx = ((50 - targetX) / 100) * w;
+            const rawDy = ((50 - targetY) / 100) * h;
+            const rad = (rotation * Math.PI) / 180;
+            const rotDx = rawDx * Math.cos(rad) - rawDy * Math.sin(rad);
+            const rotDy = rawDx * Math.sin(rad) + rawDy * Math.cos(rad);
+            setPosition({ x: rotDx * targetZoom, y: rotDy * targetZoom });
+        } else {
+            setPosition({ x: (50 - targetX) * 8, y: (50 - targetY) * 8 });
+        }
+        setZoom(targetZoom);
+        setFocusedMarkerKey(key);
     };
 
     const handleMarkerClick = (marker: EquipmentMarker) => {
@@ -1225,67 +1267,69 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         onPointerUp={(e) => handleHudPointerUp(e, () => setIsHudCollapsed(false))}
                         style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
                         title="拖曳可移動位置；點擊可展開"
-                        className="absolute top-2 right-2 sm:right-4 z-40 bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl p-2 px-3 shadow-xl border border-slate-700/80 flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing touch-none select-none"
+                        className="absolute top-2 right-2 sm:right-4 z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl py-2 px-3.5 shadow-2xl border-2 border-slate-200/90 flex items-center justify-between gap-2.5 cursor-grab active:cursor-grabbing touch-none select-none"
                     >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
-                            <span className="text-xs font-bold text-white truncate max-w-[90px] sm:max-w-[120px]">{userLocation.name}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
+                            <span className="text-xs sm:text-sm font-extrabold text-slate-900 truncate max-w-[100px] sm:max-w-[130px]">{userLocation.name}</span>
                             {activeTarget && (
                                 <>
-                                    <span className="text-slate-500 text-xs shrink-0">➔</span>
-                                    <span className="text-xs font-bold text-amber-300 truncate max-w-[100px] sm:max-w-[140px]">{activeTarget.eq.name}</span>
+                                    <span className="text-slate-400 text-xs font-bold shrink-0">➔</span>
+                                    <span className="text-xs sm:text-sm font-black text-blue-700 truncate max-w-[110px] sm:max-w-[150px]">{activeTarget.eq.name}</span>
                                 </>
                             )}
                         </div>
-                        <span className="text-[11px] text-blue-400 font-bold flex items-center gap-0.5 bg-blue-500/10 px-2 py-0.5 rounded-lg border border-blue-500/30 shrink-0">
-                            展開 <ChevronDown className="w-3 h-3" />
+                        <span className="text-xs text-white font-bold flex items-center gap-0.5 bg-blue-600 px-2.5 py-1 rounded-lg shadow-sm shrink-0">
+                            展開 <ChevronDown className="w-3.5 h-3.5" />
                         </span>
                     </div>
                 ) : (
-                    /* 展開狀態：專注「目前所在」與「下一站推薦 + 實體照片小圖」，頂部列可拖曳移動 */
+                    /* 展開狀態：高對比純白卡片，與深色底圖清楚區隔，頂部列可拖曳移動 */
                     <div
                         style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
-                        className="absolute top-2 left-2 right-2 sm:top-4 sm:left-auto sm:right-4 sm:w-[420px] z-40 bg-slate-900/95 backdrop-blur-xl text-white rounded-2xl sm:rounded-3xl p-3 sm:p-3.5 shadow-2xl border border-slate-700/80 select-none"
+                        className="absolute top-2 left-2 right-2 sm:top-4 sm:left-auto sm:right-4 sm:w-[440px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl sm:rounded-3xl p-3.5 sm:p-4 shadow-2xl border-2 border-slate-200/90 select-none"
                     >
-                        {/* 頂部微縮列（按住可拖曳移動位置，雙擊歸位） */}
+                        {/* 頂部標題列（按住可拖曳移動位置，雙擊歸位） */}
                         <div
                             onPointerDown={(e) => handleHudPointerDown(e)}
                             onPointerMove={handleHudPointerMove}
                             onPointerUp={(e) => handleHudPointerUp(e)}
                             onDoubleClick={() => setHudOffset({ x: 0, y: 0 })}
                             title="按住拖曳可移動導引視窗（雙擊歸回右上角）"
-                            className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-800 mb-2 cursor-grab active:cursor-grabbing touch-none"
+                            className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 mb-3 cursor-grab active:cursor-grabbing touch-none"
                         >
                             <div className="flex items-center gap-2 min-w-0">
-                                <Crosshair className="w-4 h-4 text-blue-400 shrink-0" />
-                                <span className="font-extrabold text-xs sm:text-sm text-white shrink-0">巡檢路徑導引</span>
+                                <div className="p-1.5 rounded-lg bg-blue-600 text-white shrink-0 shadow-sm">
+                                    <Crosshair className="w-4 h-4" />
+                                </div>
+                                <span className="font-black text-sm sm:text-base text-slate-900 tracking-tight shrink-0">巡檢路徑導引</span>
                                 {inspectionRoute.length > 0 && (
                                     <button
                                         type="button"
                                         onClick={() => setShowFullRoute(prev => !prev)}
-                                        className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border transition-all flex items-center gap-1 cursor-pointer shrink-0 ${
+                                        className={`text-xs font-extrabold px-2.5 py-1 rounded-lg border transition-all flex items-center gap-1 cursor-pointer shrink-0 ${
                                             showFullRoute
-                                                ? 'bg-blue-600/30 text-blue-300 border-blue-400/60 shadow-sm'
-                                                : 'bg-slate-800 text-slate-400 border-slate-700'
+                                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
                                         }`}
-                                        title="開關圖面上的完整全場巡檢路徑圖"
+                                        title="開關圖面上的完整待檢巡檢路徑"
                                     >
-                                        <MapPin className="w-3 h-3 text-blue-400" />
-                                        <span>{showFullRoute ? '全路徑: 開' : '全路徑: 關'}</span>
+                                        <MapPin className={`w-3.5 h-3.5 ${showFullRoute ? 'text-white' : 'text-slate-500'}`} />
+                                        <span>{showFullRoute ? '全路徑：開' : '全路徑：關'}</span>
                                     </button>
                                 )}
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
                                 <button
                                     onClick={() => setIsHudCollapsed(true)}
-                                    className="text-slate-400 hover:text-white p-1 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                                    className="text-slate-500 hover:text-slate-900 p-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                                     title="收合卡片"
                                 >
                                     <ChevronUp className="w-4 h-4" />
                                 </button>
                                 <button
                                     onClick={() => setIsNavActive(false)}
-                                    className="text-slate-400 hover:text-white p-1 hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                                    className="text-slate-500 hover:text-slate-900 p-1.5 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
                                     title="關閉導引卡"
                                 >
                                     <X className="w-4 h-4" />
@@ -1293,111 +1337,88 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                             </div>
                         </div>
 
-                        {/* 當前所在卡片 */}
-                        <div className="flex items-center justify-between p-2 sm:p-2.5 bg-slate-800/80 rounded-xl border border-slate-700/70 mb-2">
+                        {/* 當前所在列 */}
+                        <div className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 mb-3">
                             <div className="flex items-center gap-2 min-w-0">
-                                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse ring-2 ring-red-400/50 shrink-0" />
-                                <span className="text-[11px] sm:text-xs font-bold text-slate-300 shrink-0">目前所在：</span>
-                                <span className="font-extrabold text-xs sm:text-sm text-white truncate max-w-[190px] sm:max-w-[240px] drop-shadow-sm">{userLocation.name}</span>
+                                <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse ring-2 ring-red-200 shrink-0" />
+                                <span className="text-xs sm:text-sm font-bold text-slate-500 shrink-0">目前所在：</span>
+                                <span className="font-black text-xs sm:text-sm text-slate-900 truncate max-w-[180px] sm:max-w-[215px]">{userLocation.name}</span>
                             </div>
                             {inspectionRoute.length > 0 && (
-                                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded-full shrink-0 font-bold">
+                                <span className="text-xs font-black text-rose-700 bg-rose-50 border border-rose-200 px-2.5 py-0.5 rounded-full shrink-0 tabular-nums">
                                     剩餘 {inspectionRoute.length} 站
                                 </span>
                             )}
                         </div>
 
-                        {/* 下一個目標推薦卡片 + 實體小圖 */}
+                        {/* 下一個目標推薦卡片 + 實體大縮圖 */}
                         {activeTarget ? (
-                            <div className="p-2.5 sm:p-3 bg-gradient-to-r from-blue-950/80 via-slate-800/90 to-blue-900/60 border border-blue-500/50 rounded-xl flex items-center justify-between gap-2.5 shadow-lg">
-                                {/* 左側：推薦文字與編號 */}
-                                <div className="min-w-0 flex-1">
-                                    <div className="text-[11px] font-bold text-blue-300 flex items-center justify-between mb-0.5">
-                                        <span className="flex items-center gap-1">
-                                            👉 推薦順序：
-                                            <span className="bg-blue-500 text-white text-[9px] px-1.5 py-0.2 rounded-md font-black">
-                                                第 {activeTarget.step} / {inspectionRoute.length} 站
-                                            </span>
+                            <div className="p-3 sm:p-3.5 bg-blue-50/75 border-2 border-blue-200 rounded-2xl space-y-2.5 shadow-sm">
+                                {/* 上排：順序標籤 + 聚焦大按鈕 */}
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-xs font-extrabold text-blue-800">👉 推薦下一站</span>
+                                        <span className="bg-blue-600 text-white text-xs px-2.5 py-0.5 rounded-full font-black tabular-nums shadow-xs">
+                                            第 {activeTarget.step} / {inspectionRoute.length} 站
                                         </span>
                                     </div>
-                                    <div className="flex items-baseline gap-1.5 flex-wrap">
-                                        <span className="font-black text-amber-300 text-xs sm:text-sm drop-shadow-sm truncate max-w-[110px] sm:max-w-[150px]">
-                                            {activeTarget.eq.name}
-                                        </span>
-                                        <span className="text-[9px] sm:text-[10px] font-mono font-bold text-slate-300 bg-slate-900/90 px-1.5 py-0.5 rounded border border-slate-700 shrink-0">
-                                            {activeTarget.eq.barcode}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                {/* 中間：設備實體小圖 (縮圖，點擊可放大預覽) */}
-                                <div className="shrink-0">
-                                    {activeTarget.eq.photoUrl ? (
-                                        <div
-                                            onClick={() => setPreviewPhotoUrl(activeTarget.eq.photoUrl!)}
-                                            className="relative group cursor-pointer"
-                                            title="點擊放大查看設備實體照片"
-                                        >
-                                            <img
-                                                src={activeTarget.eq.photoUrl}
-                                                alt={activeTarget.eq.name}
-                                                className="w-11 h-11 sm:w-12 sm:h-12 object-cover rounded-xl border border-blue-400/60 shadow-md group-hover:scale-105 group-hover:border-blue-300 transition-all"
-                                            />
-                                            <div className="absolute inset-0 bg-black/30 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                <Eye className="w-3.5 h-3.5 text-white" />
-                                            </div>
-                                        </div>
-                                    ) : (
-                                        <div
-                                            className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-slate-800/90 border border-slate-700 flex flex-col items-center justify-center text-slate-400"
-                                            title="此設備暫無現場照片"
-                                        >
-                                            <ImageIcon className="w-4 h-4 text-slate-400 mb-0.5" />
-                                            <span className="text-[8px] text-slate-500 font-bold">無照片</span>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {/* 右側：聚焦按鈕與站點切換 */}
-                                <div className="flex flex-col gap-1 shrink-0">
                                     <button
-                                        onClick={() => focusMarker(activeTarget.marker.x, activeTarget.marker.y)}
-                                        className="px-2.5 sm:px-3 py-1.5 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1 shadow-md shadow-blue-500/30 transition-all cursor-pointer"
-                                        title="地圖平移並聚焦此設備"
+                                        onClick={() => focusMarker(activeTarget.marker.x, activeTarget.marker.y, activeTarget.marker.id)}
+                                        className={`px-3 py-1.5 active:scale-95 text-white font-extrabold rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer shrink-0 ${
+                                            focusedMarkerKey === activeTarget.marker.id && zoom > 1.8
+                                                ? 'bg-slate-700 hover:bg-slate-800 shadow-slate-600/25'
+                                                : 'bg-blue-600 hover:bg-blue-700 shadow-blue-600/25'
+                                        }`}
+                                        title={focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '再次點擊恢復原本大小' : '地圖平移並聚焦此設備'}
                                     >
                                         <Crosshair className="w-3.5 h-3.5 shrink-0" />
-                                        <span>聚焦</span>
+                                        <span>{focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '恢復全圖' : '聚焦'}</span>
                                     </button>
+                                </div>
 
-                                    {inspectionRoute.length > 1 && (
-                                        <div className="flex items-center gap-1 justify-center bg-slate-900/80 px-1 py-0.5 rounded-lg border border-slate-700/60">
-                                            <button
-                                                type="button"
-                                                onClick={() => setRouteStepIndex(i => Math.max(0, i - 1))}
-                                                disabled={routeStepIndex <= 0}
-                                                className="px-1 text-[10px] font-bold text-slate-300 hover:text-white disabled:opacity-25"
-                                                title="上一站"
+                                {/* 下排：左縮圖 + 中設備名稱與編號 + 右站點切換 */}
+                                <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                                        {activeTarget.eq.photoUrl ? (
+                                            <div
+                                                onClick={() => setPreviewPhotoUrl(activeTarget.eq.photoUrl!)}
+                                                className="relative group cursor-pointer shrink-0"
+                                                title="點擊放大查看設備實體照片"
                                             >
-                                                ‹
-                                            </button>
-                                            <span className="text-[9px] font-mono text-slate-400">{routeStepIndex + 1}/{inspectionRoute.length}</span>
-                                            <button
-                                                type="button"
-                                                onClick={() => setRouteStepIndex(i => Math.min(inspectionRoute.length - 1, i + 1))}
-                                                disabled={routeStepIndex >= inspectionRoute.length - 1}
-                                                className="px-1 text-[10px] font-bold text-slate-300 hover:text-white disabled:opacity-25"
-                                                title="下一站"
+                                                <img
+                                                    src={activeTarget.eq.photoUrl}
+                                                    alt={activeTarget.eq.name}
+                                                    className="w-14 h-14 object-cover rounded-xl border-2 border-white shadow-md group-hover:scale-105 transition-all"
+                                                />
+                                                <div className="absolute inset-0 bg-slate-900/35 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                                    <Eye className="w-4 h-4 text-white" />
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <div
+                                                className="w-14 h-14 rounded-xl bg-white border border-slate-200 flex flex-col items-center justify-center text-slate-400 shrink-0"
+                                                title="此設備暫無現場照片"
                                             >
-                                                ›
-                                            </button>
+                                                <ImageIcon className="w-4 h-4 text-slate-400 mb-0.5" />
+                                                <span className="text-[10px] text-slate-500 font-bold">無照片</span>
+                                            </div>
+                                        )}
+
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="font-black text-slate-900 text-base sm:text-lg leading-tight truncate">
+                                                {activeTarget.eq.name}
+                                            </div>
+                                            <span className="inline-block text-xs font-mono font-extrabold text-white bg-slate-800 px-2 py-0.5 rounded-md shadow-xs">
+                                                {activeTarget.eq.barcode}
+                                            </span>
                                         </div>
-                                    )}
+                                    </div>
                                 </div>
                             </div>
                         ) : (
-                            <div className="p-2.5 bg-emerald-950/40 border border-emerald-500/40 rounded-xl text-emerald-400 font-bold flex items-center gap-1.5 text-xs">
-                                <CheckCircle className="w-4 h-4 shrink-0" />
-                                <span>🎉 本圖所有設備今日皆已巡檢完成！</span>
+                            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-extrabold flex items-center gap-2 text-sm">
+                                <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>🎉 本圖所有待檢設備皆已巡檢完成！</span>
                             </div>
                         )}
                     </div>

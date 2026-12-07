@@ -262,6 +262,7 @@ export interface SystemSettings {
   allowGuestEquipmentOverview?: boolean;
   allowGuestHistory?: boolean;
   allowGuestQuickSearch?: boolean;
+  allowGuestEquipmentLocator?: boolean;
   allowGuestStartInspection?: boolean;
   allowCloudGallery?: boolean; // Enable/Disable cloud gallery in Map Editor
   // Granular Inspector Permissions
@@ -271,6 +272,7 @@ export interface SystemSettings {
   allowInspectorDeclaration?: boolean;
   allowInspectorNotifications?: boolean;
   allowInspectorQuickSearch?: boolean;
+  allowInspectorEquipmentLocator?: boolean;
   allowInspectorStartInspection?: boolean;
   allowInspectorListInspection?: boolean;
   allowInspectorMapInspection?: boolean;

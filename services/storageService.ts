@@ -1155,7 +1155,8 @@ return onSnapshot(docRef, (snapshot) => {
   return id;
 } else {
   try {
-    const docRef = await addDoc(collection(db, 'maps'), newMap);
+    const cleanNewMap = JSON.parse(JSON.stringify(newMap));
+    const docRef = await addDoc(collection(db, 'maps'), cleanNewMap);
     return docRef.id;
   } catch (e: any) {
     if (e.code === 'permission-denied') {
@@ -1193,7 +1194,9 @@ return onSnapshot(docRef, (snapshot) => {
     }
 
     const docRef = doc(db, 'maps', map.id);
-    await setDoc(docRef, map, { merge: true });
+    // 遞迴清除所有 undefined 欄位（如 Demo 圖資或新標記缺少 size 時），避免 Firestore setDoc 報錯
+    const cleanMap = JSON.parse(JSON.stringify(map));
+    await setDoc(docRef, cleanMap, { merge: true });
   } catch (e: any) {
     console.error("Update map error", e);
     throw e;
