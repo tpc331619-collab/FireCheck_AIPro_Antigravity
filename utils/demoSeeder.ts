@@ -7,6 +7,7 @@ import {
     where,
     writeBatch,
     addDoc,
+    deleteDoc,
 } from 'firebase/firestore';
 import QRCode from 'qrcode';
 import { db } from '../services/firebase';
@@ -191,10 +192,42 @@ export async function resetDemoSandbox(
         deleteCollectionByOrg('abnormalRecords', DEMO_ORG_ID),
         deleteCollectionByOrg('maps', DEMO_ORG_ID),
         deleteCollectionByOrg('health', DEMO_ORG_ID),
+        deleteCollectionByOrg('healthHistory', DEMO_ORG_ID),
         deleteCollectionByOrg(`reports_${currentYear}`, DEMO_ORG_ID),
         deleteCollectionByOrg(`reports_${currentYear - 1}`, DEMO_ORG_ID),
         deleteCollectionByOrg('reports', DEMO_ORG_ID),
     ]);
+    try {
+        localStorage.removeItem(`declaration_${DEMO_ORG_ID}`);
+    } catch {
+        // ignore
+    }
+
+    // 寫入預設消防申報倒數（動態設為距今 45 天後，讓評審首頁一眼看到完整倒數與示範申報歷程）
+    const nowTs = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const defaultNextDeclDate = new Date(nowTs + 45 * DAY_MS).toISOString().slice(0, 10);
+    const defaultLastDeclDate = new Date(nowTs - 320 * DAY_MS).toISOString().slice(0, 10);
+    await setDoc(doc(db, 'declarations', DEMO_ORG_ID), {
+        nextDate: defaultNextDeclDate,
+        cycle: '1_YEAR',
+        lastModified: nowTs,
+        emailNotificationsEnabled: false,
+        emailRecipients: [],
+        records: [
+            {
+                id: 'demo_decl_1',
+                periodLabel: `${new Date(nowTs - 320 * DAY_MS).getFullYear()}年度`,
+                targetDeadline: defaultLastDeclDate,
+                actualDate: defaultLastDeclDate,
+                inspectorAgency: '示範消防工程有限公司',
+                docNumber: '示範消字第 1150000001 號',
+                status: 'COMPLETED',
+                notes: '年度消防安全設備檢修申報完成（示範紀錄）',
+                createdAt: nowTs - 320 * DAY_MS,
+            },
+        ],
+    });
 
     // 3. 寫入設備分類結構
     const hierarchy: EquipmentHierarchy = {

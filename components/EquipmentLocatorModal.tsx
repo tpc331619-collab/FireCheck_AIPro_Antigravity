@@ -89,16 +89,46 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
         onClose();
     };
 
-    // 建立「已在地圖標點之設備集合」供狀態列顯示總數
-    const mappedKeys = useMemo(() => {
-        const set = new Set<string>();
+    // 建立「所有已在地圖標記點位之清單」，依條碼字母＋數字自然排序（A→Z, 1→10）
+    const mappedEntries = useMemo(() => {
+        const entryMap = new Map<
+            string,
+            { code: string; name: string; mapName: string; buildingName?: string }
+        >();
+
         maps.forEach((m) => {
             (m.markers || []).forEach((mk) => {
-                if (mk.equipmentId) set.add(mk.equipmentId.toUpperCase());
+                if (!mk.equipmentId) return;
+                const key = mk.equipmentId.toUpperCase();
+                if (entryMap.has(key)) return;
+                const eq = equipmentList.find(
+                    (e) => (e.barcode || '').toUpperCase() === key || e.id.toUpperCase() === key
+                );
+                entryMap.set(key, {
+                    code: (eq?.barcode || mk.equipmentId).toUpperCase(),
+                    name: eq?.name || '已標記設備',
+                    mapName: m.name,
+                    buildingName: eq?.buildingName,
+                });
             });
         });
-        return set;
-    }, [maps]);
+
+        return Array.from(entryMap.values()).sort((a, b) =>
+            a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' })
+        );
+    }, [maps, equipmentList]);
+
+    // 依輸入關鍵字即時過濾下方字母排序清單
+    const filteredMappedEntries = useMemo(() => {
+        const q = query.trim().toUpperCase();
+        if (!q) return mappedEntries;
+        return mappedEntries.filter(
+            (item) =>
+                item.code.includes(q) ||
+                item.name.toUpperCase().includes(q) ||
+                item.mapName.toUpperCase().includes(q)
+        );
+    }, [query, mappedEntries]);
 
     const activeMatch = matches[activeMatchIdx] || null;
 
@@ -206,12 +236,7 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
     const mapRotation = activeMatch?.map.rotation || 0;
 
     return (
-        <div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm"
-            onClick={(e) => {
-                if (e.target === e.currentTarget) handleClose();
-            }}
-        >
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-2 sm:p-4 bg-slate-950/75 backdrop-blur-sm">
             <div
                 className={`w-full ${
                     activeMatch ? 'max-w-5xl h-[88vh]' : 'max-w-lg'
@@ -298,21 +323,58 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
                     </div>
                 )}
 
-                {/* 尚未查詢時的引導空白區 */}
-                {!activeMatch && !errorMsg && (
-                    <div className="p-6 text-center text-slate-500 text-xs space-y-1.5">
-                        {isLoadingMaps ? (
-                            <div className="flex items-center justify-center gap-2 text-slate-600 font-bold">
-                                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                                <span>正在載入樓層平面圖資...</span>
+                {/* 尚未定位時的字母排序設備清單（點選任一項立即開啟平面圖定位） */}
+                {!activeMatch && (
+                    <div className="flex flex-col flex-1 min-h-0">
+                        <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600 shrink-0">
+                            {isLoadingMaps ? (
+                                <span className="flex items-center gap-1.5 font-bold">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                                    正在載入樓層平面圖資...
+                                </span>
+                            ) : (
+                                <>
+                                    <span className="font-bold text-slate-700">
+                                        已載入 {maps.length} 張平面圖・共 {mappedEntries.length} 個已標記點位（依編號 A→Z 排列）
+                                    </span>
+                                    {query.trim() && (
+                                        <span className="font-bold text-blue-600">
+                                            符合 {filteredMappedEntries.length} 筆
+                                        </span>
+                                    )}
+                                </>
+                            )}
+                        </div>
+
+                        {!isLoadingMaps && (
+                            <div className="max-h-[48vh] overflow-y-auto divide-y divide-slate-100">
+                                {filteredMappedEntries.length > 0 ? (
+                                    filteredMappedEntries.map((item) => (
+                                        <button
+                                            key={item.code}
+                                            type="button"
+                                            onClick={() => handleSearch(item.code)}
+                                            className="w-full px-4 py-2.5 text-left hover:bg-blue-50 active:bg-blue-100/70 flex items-center justify-between gap-3 transition-colors cursor-pointer group"
+                                        >
+                                            <div className="flex items-center gap-2.5 min-w-0">
+                                                <span className="font-mono font-black text-xs text-blue-700 bg-blue-50 group-hover:bg-blue-600 group-hover:text-white px-2 py-0.5 rounded-md border border-blue-200 transition-colors shrink-0">
+                                                    {item.code}
+                                                </span>
+                                                <span className="text-sm font-bold text-slate-800 truncate">
+                                                    {item.name}
+                                                </span>
+                                            </div>
+                                            <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full shrink-0 max-w-[45%] truncate">
+                                                🗺️ {item.mapName}
+                                            </span>
+                                        </button>
+                                    ))
+                                ) : (
+                                    <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                                        無符合「{query.trim()}」的已標記設備點位
+                                    </div>
+                                )}
                             </div>
-                        ) : (
-                            <>
-                                <p className="font-bold text-slate-700">
-                                    目前已載入 {maps.length} 張平面圖、共 {mappedKeys.size} 個已標記點位
-                                </p>
-                                <p>請在上方輸入條碼編號，按 Enter 立即開啟樓層平面圖定位。</p>
-                            </>
                         )}
                     </div>
                 )}

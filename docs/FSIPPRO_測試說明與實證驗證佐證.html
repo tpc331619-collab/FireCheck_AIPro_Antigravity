@@ -82,7 +82,7 @@
       height: 297mm;
       margin: 16px auto;
       background: #fff;
-      padding: 13mm 14mm 12mm;
+      padding: 10mm 13mm 10mm;
       box-shadow: 0 8px 30px rgba(15, 23, 42, 0.18);
       display: flex;
       flex-direction: column;
@@ -94,7 +94,7 @@
     .page-content {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 6px;
     }
 
     /* 頁首 */
@@ -196,34 +196,34 @@
     }
 
     .qr-box {
-      margin-top: 8px;
-      padding-top: 8px;
+      margin-top: 10px;
+      padding-top: 10px;
       border-top: 1px dashed var(--slate-200);
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
 
     .qr-svg {
       flex-shrink: 0;
-      border: 1px solid var(--slate-200);
-      border-radius: 6px;
-      padding: 3px;
+      border: 1.5px solid var(--slate-200);
+      border-radius: 8px;
+      padding: 4px;
       background: #fff;
       line-height: 0;
     }
 
     .qr-text {
-      font-size: 10px;
+      font-size: 11px;
       color: var(--slate-700);
-      line-height: 1.45;
+      line-height: 1.5;
     }
 
     .qr-text strong {
       display: block;
-      font-size: 11px;
+      font-size: 12.5px;
       color: var(--navy);
-      margin-bottom: 2px;
+      margin-bottom: 3px;
     }
 
     .info-row:last-child {
@@ -311,17 +311,17 @@
       color: var(--navy);
     }
 
-    /* 4 步驟體驗路線（全寬單欄，一步一行詳解） */
+    /* 5 步驟體驗路線（全寬單欄，大字體高對比） */
     .steps-grid {
       display: grid;
       grid-template-columns: 1fr;
-      gap: 6px;
+      gap: 6.5px;
     }
 
     .step-card {
-      border: 1px solid var(--slate-200);
-      border-radius: 7px;
-      padding: 6px 11px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 7px 12px;
       background: #fff;
     }
 
@@ -329,16 +329,16 @@
       display: flex;
       align-items: center;
       gap: 7px;
-      margin-bottom: 3px;
+      margin-bottom: 4px;
     }
 
     .step-num {
-      width: 19px;
-      height: 19px;
+      width: 20px;
+      height: 20px;
       border-radius: 50%;
       background: var(--navy);
       color: #fff;
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 800;
       display: flex;
       align-items: center;
@@ -347,14 +347,14 @@
     }
 
     .step-title {
-      font-size: 11.5px;
+      font-size: 13px;
       font-weight: 800;
       color: var(--navy);
     }
 
     .step-time {
       margin-left: auto;
-      font-size: 9.5px;
+      font-size: 10px;
       font-weight: 700;
       color: var(--blue);
       background: var(--blue-soft);
@@ -363,23 +363,22 @@
     }
 
     .step-desc {
-      font-size: 10px;
-      color: var(--slate-700);
+      font-size: 11.5px;
+      color: #1e293b;
     }
 
     .step-list {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 2.5px;
+      gap: 3px;
       margin-top: 2px;
     }
 
     .step-list li {
-      padding-left: 38px;
+      padding-left: 44px;
       position: relative;
-      line-height: 1.38;
-      white-space: nowrap;
+      line-height: 1.46;
     }
 
     .step-list li .sub-num {
@@ -457,22 +456,22 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 10.5px;
+      font-size: 11.5px;
     }
 
     th {
       background: var(--navy);
       color: #fff;
       text-align: left;
-      padding: 6px 8px;
+      padding: 7px 9px;
       font-weight: 700;
     }
 
     td {
       border-bottom: 1px solid var(--slate-200);
-      padding: 6px 8px;
+      padding: 7px 9px;
       vertical-align: top;
-      color: var(--slate-700);
+      color: #1e293b;
     }
 
     tr:nth-child(even) td {
@@ -664,11 +663,10 @@
       <header class="header">
         <div>
           <div class="eyebrow">115年公務機關 AI 卓越應用競賽｜決審佐證附件</div>
-          <h1>FSIPPRO 消防安全查檢資訊平台｜測試說明與實證驗證</h1>
+          <h1>FSIPPRO 消防安全查檢資訊平台｜測試說明</h1>
         </div>
         <div class="header-meta">
-          <span class="badge-group">卓越實踐組</span><br />
-          提案單位：<span contenteditable="true" class="placeholder">[填寫機關／單位名稱]</span>
+          <span class="badge-group">卓越實踐組</span>
         </div>
       </header>
 
@@ -713,16 +711,8 @@
               <div class="info-label">操作演示影片</div>
               <div class="mono url-nowrap" contenteditable="true"><a href="https://youtu.be/Yt2siDHFx14" target="_blank">https://youtu.be/Yt2siDHFx14</a></div>
             </div>
-            <div class="info-row">
-              <div class="info-label">建議瀏覽環境</div>
-              <div>Chrome / Edge / Safari 最新版（免裝 App，外部網路可開啟）</div>
-            </div>
-            <div class="info-row">
-              <div class="info-label">技術聯絡窗口</div>
-              <div contenteditable="true"><span class="placeholder">[姓名 / 分機或手機 / Email]</span></div>
-            </div>
             <div class="qr-box">
-              <div class="qr-svg"><svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#000000" d="M1 1.5h7m1 0h4m1 0h4m1 0h1m1 0h2m1 0h1m2 0h7M1 2.5h1m5 0h1m2 0h6m3 0h2m1 0h2m3 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m3 0h2m2 0h2m1 0h2m2 0h4m1 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h2m1 0h2m2 0h3m1 0h1m6 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h3m1 0h1m3 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h2m3 0h3m4 0h2m2 0h1m1 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h1m1 0h1m1 0h1m1 0h1m2 0h5m1 0h2M1 9.5h1m3 0h1m1 0h3m1 0h3m2 0h3m2 0h10m2 0h1M2 10.5h3m5 0h1m1 0h2m1 0h4m5 0h3m3 0h2M2 11.5h1m1 0h2m1 0h1m1 0h2m3 0h4m1 0h1m1 0h6m3 0h1m1 0h1M1 12.5h1m1 0h2m4 0h2m2 0h2m7 0h1m1 0h2m1 0h1m4 0h1M4 13.5h1m2 0h2m1 0h1m1 0h3m1 0h2m2 0h1m1 0h2m1 0h1m1 0h4m1 0h2M1 14.5h1m3 0h2m1 0h1m2 0h3m1 0h1m3 0h6m1 0h1m1 0h1m1 0h2M1 15.5h3m3 0h2m1 0h2m3 0h2m1 0h1m2 0h8m1 0h3M3 16.5h3m2 0h1m2 0h2m1 0h1m1 0h3m3 0h6M2 17.5h1m1 0h5m1 0h2m1 0h3m2 0h1m1 0h4m1 0h1m1 0h1m1 0h1m2 0h1M2 18.5h2m2 0h1m1 0h4m3 0h3m6 0h1m1 0h1m3 0h3M2 19.5h2m2 0h2m1 0h2m2 0h2m1 0h1m1 0h1m2 0h4m1 0h1m1 0h1m1 0h1m1 0h1M1 20.5h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h3m1 0h4m1 0h3m2 0h1m1 0h1m4 0h1M1 21.5h1m2 0h6m1 0h1m1 0h1m1 0h1m3 0h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h2M1 22.5h1m2 0h1m1 0h1m2 0h1m1 0h1m2 0h2m1 0h1m2 0h1m2 0h2m7 0h1M3 23.5h1m1 0h3m1 0h1m1 0h2m4 0h1m2 0h1m1 0h1m1 0h3m2 0h1m2 0h1M5 24.5h1m2 0h2m3 0h3m2 0h1m1 0h3m4 0h2m3 0h1M1 25.5h4m2 0h1m3 0h1m3 0h2m1 0h1m2 0h3m1 0h6m1 0h2M9 26.5h1m2 0h1m1 0h1m1 0h4m1 0h1m2 0h2m3 0h1m1 0h1M1 27.5h7m1 0h1m1 0h2m1 0h3m2 0h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1M1 28.5h1m5 0h1m2 0h3m2 0h2m3 0h1m1 0h2m1 0h1m3 0h1m2 0h2M1 29.5h1m1 0h3m1 0h1m1 0h4m3 0h2m3 0h2m2 0h6m2 0h1M1 30.5h1m1 0h3m1 0h1m2 0h1m2 0h1m1 0h1m2 0h4m2 0h2m1 0h5M1 31.5h1m1 0h3m1 0h1m3 0h1m1 0h1m1 0h2m2 0h1m1 0h1m1 0h3m1 0h4M1 32.5h1m5 0h1m3 0h2m2 0h8m1 0h2M1 33.5h7m1 0h2m7 0h2m1 0h6m3 0h1m2 0h1"/></svg></div>
+              <div class="qr-svg"><svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 35 35" shape-rendering="crispEdges"><path fill="#ffffff" d="M0 0h35v35H0z"/><path stroke="#000000" d="M1 1.5h7m1 0h4m1 0h4m1 0h1m1 0h2m1 0h1m2 0h7M1 2.5h1m5 0h1m2 0h6m3 0h2m1 0h2m3 0h1m5 0h1M1 3.5h1m1 0h3m1 0h1m3 0h2m2 0h2m1 0h2m2 0h4m1 0h1m1 0h3m1 0h1M1 4.5h1m1 0h3m1 0h1m1 0h2m1 0h2m2 0h3m1 0h1m6 0h1m1 0h3m1 0h1M1 5.5h1m1 0h3m1 0h1m1 0h3m1 0h1m3 0h2m1 0h1m3 0h2m1 0h1m1 0h3m1 0h1M1 6.5h1m5 0h1m1 0h2m3 0h3m4 0h2m2 0h1m1 0h1m5 0h1M1 7.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M9 8.5h1m1 0h1m1 0h1m1 0h1m2 0h5m1 0h2M1 9.5h1m3 0h1m1 0h3m1 0h3m2 0h3m2 0h10m2 0h1M2 10.5h3m5 0h1m1 0h2m1 0h4m5 0h3m3 0h2M2 11.5h1m1 0h2m1 0h1m1 0h2m3 0h4m1 0h1m1 0h6m3 0h1m1 0h1M1 12.5h1m1 0h2m4 0h2m2 0h2m7 0h1m1 0h2m1 0h1m4 0h1M4 13.5h1m2 0h2m1 0h1m1 0h3m1 0h2m2 0h1m1 0h2m1 0h1m1 0h4m1 0h2M1 14.5h1m3 0h2m1 0h1m2 0h3m1 0h1m3 0h6m1 0h1m1 0h1m1 0h2M1 15.5h3m3 0h2m1 0h2m3 0h2m1 0h1m2 0h8m1 0h3M3 16.5h3m2 0h1m2 0h2m1 0h1m1 0h3m3 0h6M2 17.5h1m1 0h5m1 0h2m1 0h3m2 0h1m1 0h4m1 0h1m1 0h1m1 0h1m2 0h1M2 18.5h2m2 0h1m1 0h4m3 0h3m6 0h1m1 0h1m3 0h3M2 19.5h2m2 0h2m1 0h2m2 0h2m1 0h1m1 0h1m2 0h4m1 0h1m1 0h1m1 0h1m1 0h1M1 20.5h1m2 0h1m1 0h1m1 0h1m1 0h1m1 0h3m1 0h4m1 0h3m2 0h1m1 0h1m4 0h1M1 21.5h1m2 0h6m1 0h1m1 0h1m1 0h1m3 0h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h2M1 22.5h1m2 0h1m1 0h1m2 0h1m1 0h1m2 0h2m1 0h1m2 0h1m2 0h2m7 0h1M3 23.5h1m1 0h3m1 0h1m1 0h2m4 0h1m2 0h1m1 0h1m1 0h3m2 0h1m2 0h1M5 24.5h1m2 0h2m3 0h3m2 0h1m1 0h3m4 0h2m3 0h1M1 25.5h4m2 0h1m3 0h1m3 0h2m1 0h1m2 0h3m1 0h6m1 0h2M9 26.5h1m2 0h1m1 0h1m1 0h4m1 0h1m2 0h2m3 0h1m1 0h1M1 27.5h7m1 0h1m1 0h2m1 0h3m2 0h1m1 0h3m1 0h1m1 0h1m1 0h2m1 0h1M1 28.5h1m5 0h1m2 0h3m2 0h2m3 0h1m1 0h2m1 0h1m3 0h1m2 0h2M1 29.5h1m1 0h3m1 0h1m1 0h4m3 0h2m3 0h2m2 0h6m2 0h1M1 30.5h1m1 0h3m1 0h1m2 0h1m2 0h1m1 0h1m2 0h4m2 0h2m1 0h5M1 31.5h1m1 0h3m1 0h1m3 0h1m1 0h1m1 0h2m2 0h1m1 0h1m1 0h3m1 0h4M1 32.5h1m5 0h1m3 0h2m2 0h8m1 0h2M1 33.5h7m1 0h2m7 0h2m1 0h6m3 0h1m2 0h1"/></svg></div>
               <div class="qr-text">
                 <strong>手機掃碼立即開啟測試站</strong>
                 評審免手動輸入網址，直接以手機體驗掃碼巡檢與 2D 平面圖導航。
@@ -734,24 +724,23 @@
 
       <!-- 資安與去識別化單行註記 -->
       <div class="security-box" contenteditable="true">
-        <strong>資安與測試註記：</strong>獨立 Demo 組織全數採去識別化合成資料（24 具設備、2 張平面圖、41 筆歷程），不含真實個資或機敏資訊；評審交叉測試後可點「<strong>一鍵恢復示範資料</strong>」還原。
+        <strong>資安與測試註記：</strong>獨立 Demo 組織全數採去識別化合成資料（24 具設備、2 張平面圖、41 筆歷程）；評審交叉測試後可點「<strong>一鍵恢復示範資料</strong>」還原。
       </div>
 
       <!-- 二、系統簡易操作說明 -->
       <div>
-        <div class="section-title">二、系統簡易操作說明（依序體驗，約 3 分鐘）</div>
+        <div class="section-title">二、系統簡易操作說明（依序體驗，約 3～5 分鐘）</div>
         <div class="steps-grid">
           <div class="step-card">
             <div class="step-head">
               <span class="step-num">1</span>
-              <span class="step-title">儀表板總覽與快速查詢（測試編號：DN42 / DN23）</span>
-              <span class="step-time">約 30 秒</span>
+              <span class="step-title">儀表板總覽與快速查詢功能（測試條碼：DN42 / DN23）</span>
             </div>
             <div class="step-desc" contenteditable="true">
               <ul class="step-list">
-                <li><span class="sub-num">步驟1.</span>登入後檢視首頁設備總數、待處理異常、申報倒數與燈號規則（<code>demo02</code> 可額外看後台管理）。</li>
-                <li><span class="sub-num">步驟2.</span>於右上角「<strong>快速查詢</strong>」輸入 <strong>DN42</strong> 按 Enter，或下載測試 QR 圖檔後點掃描鈕上傳辨識。</li>
-                <li><span class="sub-num">步驟3.</span>立即開啟該設備「<strong>數位護照（快查卡）</strong>」，檢視實景照片、規格資料與歷次查檢紀錄。</li>
+                <li><span class="sub-num">步驟1.</span>登入後檢視首頁設備總數（24 具）、待處理異常（3 筆）、申報倒數與燈號規則功能。</li>
+                <li><span class="sub-num">步驟2.</span>於右上角「<strong>快速查詢</strong>」輸入 <strong>DN42</strong> 按 Enter；或點掃描鈕，將下載測試 QR 圖檔（<code>DN42.png</code> / <code>DN23.png</code>）上傳辨識，兩者皆可開啟「<strong>設備電子履歷快查卡</strong>」。</li>
+                <li><span class="sub-num">步驟3.</span>於「<strong>設備電子履歷快查卡</strong>」內，可檢視設備照片、規格資料與歷次查檢紀錄。</li>
               </ul>
             </div>
           </div>
@@ -759,14 +748,13 @@
           <div class="step-card">
             <div class="step-head">
               <span class="step-num">2</span>
-              <span class="step-title">2D 平面圖動線引導與清單巡檢</span>
-              <span class="step-time">約 60 秒</span>
+              <span class="step-title">地圖檢視動線引導與清單檢查功能</span>
             </div>
             <div class="step-desc" contenteditable="true">
               <ul class="step-list">
-                <li><span class="sub-num">步驟1.</span>點首頁「<strong>開始檢查</strong>」→「<strong>地圖檢視</strong>」選示範平面圖，開啟「<strong>巡檢路徑導引</strong>」查看最短路徑。</li>
-                <li><span class="sub-num">步驟2.</span>點選待檢點位並掃碼（若對 <strong>DN22</strong> 上傳 <strong>DN42</strong> 條碼將觸發錯誤防呆攔截），填值送出。</li>
-                <li><span class="sub-num">步驟3.</span>亦可切至「<strong>清單檢查</strong>」，點擊 4 張狀態卡即時篩選設備送出（斷網亦支援離線暫存同步）。</li>
+                <li><span class="sub-num">步驟1.</span>點首頁「<strong>開始檢查</strong>」→「<strong>地圖檢視</strong>」選擇「<strong>示範主倉 1F &amp; 油品室平面圖</strong>」，於「巡檢路徑導引」面板開啟「<strong>全路徑</strong>」選項，即可查看動線路徑引導。</li>
+                <li><span class="sub-num">步驟2.</span>於地圖上找到「<strong>DN23 待檢點位</strong>」（亮紅色燈號），點選並掃碼（桌機請上傳條碼 <code>DN23.png</code>），即可進入該設備查檢畫面填值送出。</li>
+                <li><span class="sub-num">步驟3.</span>亦可切至「<strong>清單檢查</strong>」，點擊 4 張狀態卡即時篩選設備送出（需檢查／已完成／異常／不需檢查）。</li>
               </ul>
             </div>
           </div>
@@ -774,14 +762,13 @@
           <div class="step-card">
             <div class="step-head">
               <span class="step-num">3</span>
-              <span class="step-title">異常提報與複檢閉環追蹤</span>
-              <span class="step-time">約 45 秒</span>
+              <span class="step-title">異常複檢功能與異常複檢處理單</span>
             </div>
             <div class="step-desc" contenteditable="true">
               <ul class="step-list">
-                <li><span class="sub-num">步驟1.</span>於查檢表單任選一項勾選「<strong>異常</strong>」（可附現場照片）送出，系統自動建立待辦追蹤案件。</li>
-                <li><span class="sub-num">步驟2.</span>返回首頁點「<strong>異常複檢</strong>」開啟該筆案件，檢視異常照並點選「<strong>常用改善片語</strong>」填入處置說明。</li>
-                <li><span class="sub-num">步驟3.</span>上傳複檢改善照並按「<strong>結案</strong>」，自動產出並排三聯照與驗收印鑑之 A4《異常複檢處理單》。</li>
+                <li><span class="sub-num">步驟1.</span>於查檢表單任選一項勾選「<strong>異常</strong>」（系統強制上傳異常照片）才可送出，系統自動建立待辦追蹤案件。</li>
+                <li><span class="sub-num">步驟2.</span>返回首頁點「<strong>異常複檢</strong>」開啟該筆案件，檢視異常照並點選「<strong>常用改善片語</strong>」填入處置說明與「修復完成時間」。</li>
+                <li><span class="sub-num">步驟3.</span>上傳複檢改善照（系統強制上傳）並按「<strong>結案</strong>」；點選右上角切換至「<strong>已完成</strong>」，自動產出「<strong>異常複檢處理單</strong>」。</li>
               </ul>
             </div>
           </div>
@@ -789,49 +776,31 @@
           <div class="step-card">
             <div class="step-head">
               <span class="step-num">4</span>
-              <span class="step-title">一鍵匯出合規月報與權限管理</span>
-              <span class="step-time">約 45 秒</span>
+              <span class="step-title">歷史資料與報表一鍵匯出功能</span>
             </div>
             <div class="step-desc" contenteditable="true">
               <ul class="step-list">
-                <li><span class="sub-num">步驟1.</span>返回首頁點「<strong>歷史資料</strong>」，篩選近 3 個月紀錄並按「<strong>匯出 Excel</strong>」，立即下載合規 <code>.xlsx</code> 月報。</li>
-                <li><span class="sub-num">步驟2.</span>以管理員帳號點「<strong>我的地圖</strong>」，可上傳建築平面圖並體驗拖曳圖釘之 <strong>2D 座標編輯器</strong>。</li>
-                <li><span class="sub-num">步驟3.</span>點「<strong>審核與指派</strong>」檢視管理員／檢查員角色權限分流，並可產生 <strong>30 分鐘唯讀訪客分享連結</strong>。</li>
+                <li><span class="sub-num">步驟1.</span>點選「<strong>歷史資料</strong>」→「<strong>匯出</strong>」，選擇「<strong>匯出篩選結果</strong>」即可匯出經過篩選的 <code>.xlsx</code> 報表。</li>
+                <li><span class="sub-num">步驟2.</span>點選「<strong>匯出</strong>」，選擇「<strong>匯出全年度全部資料</strong>」即可匯出全年度的 <code>.xlsx</code> 報表。</li>
+                <li><span class="sub-num">步驟3.</span>點選「<strong>匯出</strong>」，選擇「<strong>本月官方月報</strong>」即可匯出當月查檢紀錄的 <code>.xlsx</code> 報表。</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="step-card">
+            <div class="step-head">
+              <span class="step-num">5</span>
+              <span class="step-title">新增座標點位地圖功能（管理員權限）</span>
+            </div>
+            <div class="step-desc" contenteditable="true">
+              <ul class="step-list">
+                <li><span class="sub-num">步驟1.</span>請登出系統，輸入管理員帳號 <code>demo02@gmail.com</code>、密碼 <code>demo02</code> 進入。</li>
+                <li><span class="sub-num">步驟2.</span>首頁點「<strong>我的地圖</strong>」，即可看到已上傳之樓層平面圖清單。</li>
+                <li><span class="sub-num">步驟3.</span>點選「<strong>示範主倉 1F &amp; 油品室平面圖</strong>」，下方功能欄切換為「<strong>標記</strong>」模式，點選地圖任意位置跳出「新增設備標記」視窗，填選「設備編號」儲存，最後點右下角「<strong>儲存位置圖</strong>」即完成建立新點位。</li>
               </ul>
             </div>
           </div>
         </div>
-      </div>
-
-      <!-- 三、隨案檢附佐證檔案清單 -->
-      <div>
-        <div class="section-title">三、隨案檢附之佐證資料清單</div>
-        <table class="deliverables-table" contenteditable="true">
-          <thead>
-            <tr>
-              <th style="width: 8%; text-align: center;">項次</th>
-              <th style="width: 30%;">佐證檔案項目</th>
-              <th style="width: 62%;">內容與驗證用途說明</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td style="text-align: center; font-weight: 800; color: var(--blue);">1</td>
-              <td><strong>測試說明與實證驗證文件 (PDF)</strong></td>
-              <td>含公開測試入口、3 分鐘操作動線、實證數據、核心功能驗收紀錄與實測圖輯。</td>
-            </tr>
-            <tr>
-              <td style="text-align: center; font-weight: 800; color: var(--blue);">2</td>
-              <td><strong>月度查檢報表範本 (.xlsx)</strong></td>
-              <td>由系統一鍵匯出之去識別化報表原檔，驗證格式合規性與自動彙整能力。</td>
-            </tr>
-            <tr>
-              <td style="text-align: center; font-weight: 800; color: var(--blue);">3</td>
-              <td><strong>系統操作演示影片 (連結)</strong></td>
-              <td>2～3 分鐘完整操作流程錄影，方便委員於會前或內網環境快速檢視系統運作。</td>
-            </tr>
-          </tbody>
-        </table>
       </div>
     </div>
 
@@ -847,17 +816,13 @@
       <header class="header">
         <div>
           <div class="eyebrow">實證執行情形與系統成熟度驗證</div>
-          <h1>FSIPPRO 實證運作成果與核心功能驗證紀錄</h1>
-        </div>
-        <div class="header-meta">
-          實證期間：<span contenteditable="true" class="placeholder">[例如 115/07 ～ 115/11]</span><br />
-          資料狀態：已全面去識別化處理
+          <h1>FSIPPRO 實證運作紀錄</h1>
         </div>
       </header>
 
-      <!-- 四、實證成效摘要 -->
+      <!-- 三、實證成效摘要 -->
       <div>
-        <div class="section-title">四、實地試行運作數據摘要</div>
+        <div class="section-title">三、實地試行運作數據摘要</div>
         <div class="kpi-grid">
           <div class="kpi-card">
             <div class="kpi-label">納管消防設備總數</div>
@@ -882,9 +847,9 @@
         </div>
       </div>
 
-      <!-- 五、核心功能驗收測試紀錄 -->
+      <!-- 四、核心功能驗收測試紀錄 -->
       <div>
-        <div class="section-title">五、核心功能驗收測試紀錄</div>
+        <div class="section-title">四、核心功能驗收測試紀錄</div>
         <table>
           <thead>
             <tr>
@@ -935,41 +900,7 @@
         </table>
       </div>
 
-      <!-- 六、導入前後實務作業對照 -->
-      <div>
-        <div class="section-title">六、導入前後實務作業對照（傳統紙本 vs. FSIPPRO）</div>
-        <table contenteditable="true">
-          <thead>
-            <tr>
-              <th style="width: 19%;">作業項目</th>
-              <th style="width: 38%;">導入前（傳統紙本作業）</th>
-              <th style="width: 43%;">導入後（FSIPPRO 數位化作業）</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>現場巡檢與定位</strong></td>
-              <td>依紙本清冊人工逐一尋找設備，廠區動線複雜、新人易漏檢。</td>
-              <td><strong>2D 平面圖紅／綠燈導航</strong>與最短路徑引導，掃碼 3 秒直達設備表單。</td>
-            </tr>
-            <tr>
-              <td><strong>數值判讀與稽核</strong></td>
-              <td>手寫勾選無即時公差檢核，易誤判且缺乏操作時間存證。</td>
-              <td><strong>5 大法規門檻自動比對</strong>，全程綁定帳號與時間戳記（斷網亦可離線暫存）。</td>
-            </tr>
-            <tr>
-              <td><strong>異常追蹤與結案</strong></td>
-              <td>口頭或通訊軟體回報，改善進度分散、缺少修繕前後對照證據。</td>
-              <td><strong>異常三照複檢閉環</strong>與常用改善片語，結案自動產出 A4《異常複檢處理單》。</td>
-            </tr>
-            <tr>
-              <td><strong>月度報表彙整</strong></td>
-              <td>月底人工逐筆回收紙本並謄寫 Excel，耗時費力且易產生錯漏。</td>
-              <td>查檢資料即時雲端彙整，<strong>一鍵匯出合規格式 .xlsx 月報</strong>供核章備查。</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <!-- 六、四大核心實務場景（移至第 3 頁獨立呈現） -->
     </div>
 
     <footer class="footer">
@@ -989,7 +920,7 @@
       </header>
 
       <div>
-        <div class="section-title" contenteditable="true">七、四大核心實務場景實測畫面</div>
+        <div class="section-title" contenteditable="true">五、四大核心實務場景實測畫面</div>
         <div class="gallery-grid">
           <div class="photo-slot" data-caption="圖 1：實際手機掃描設備 QR Code 查檢（去識別化）" title="點擊從電腦選擇圖片">
             <strong>點擊選取圖片（圖 1）</strong>

@@ -2247,8 +2247,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         )}
                                     </div>
                                         <p className="text-[11px] font-semibold text-amber-950 group-hover:text-amber-800 transition-colors truncate">
-                                            {declarationSettings?.records && declarationSettings.records.length > 0
-                                                ? `上次申報: ${declarationSettings.records[0].actualDate.replace(/-/g, '/')} (${declarationSettings.records[0].periodLabel})`
+                                            {declarationSettings?.records && declarationSettings.records.length > 0 && declarationSettings.records[0]?.actualDate
+                                                ? `上次申報: ${declarationSettings.records[0].actualDate.replace(/-/g, '/')}${declarationSettings.records[0].periodLabel ? ` (${declarationSettings.records[0].periodLabel})` : ''}`
                                                 : (declarationDeadline ? `下次截止: ${declarationDeadline.replace(/-/g, '/')}` : '點此設定申報日')}
                                         </p>
                                 </div>
@@ -2702,7 +2702,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 2.9.5
+                                    V 3.0.1
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className={`font-mono font-semibold tracking-tight ${isDarkBg ? 'text-white/90' : 'text-slate-600'}`}>
@@ -4572,11 +4572,11 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                     <div className="space-y-1.5 min-w-0">
                                                                         <div className="flex items-center gap-2 flex-wrap">
                                                                             <span className="font-black text-slate-800 text-xs px-2 py-0.5 bg-slate-100 rounded-lg">
-                                                                                {rec.periodLabel}
+                                                                                {rec.periodLabel || '定期申報'}
                                                                             </span>
                                                                             <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200/70">
                                                                                 <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                                                                                真正申報日：{rec.actualDate.replace(/-/g, '/')}
+                                                                                真正申報日：{rec.actualDate ? rec.actualDate.replace(/-/g, '/') : '未填寫'}
                                                                             </span>
                                                                         </div>
                                                                         <div className="text-[11px] text-slate-500 flex items-center gap-3 flex-wrap">

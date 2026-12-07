@@ -293,7 +293,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
                 disabled={loading}
                 className="w-full py-3 px-4 bg-gradient-to-r from-red-600 to-orange-600 hover:from-red-500 hover:to-orange-500 text-white font-bold rounded-lg shadow-lg shadow-red-900/30 transition-all active:scale-[0.98] disabled:opacity-50"
               >
-                {loading ? '登入中...' : '帳號密碼登入'}
+                {loading ? '登入中...' : '評審模擬測試登入'}
               </button>
             </form>
 

@@ -170,26 +170,79 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
     document.body.removeChild(link);
   };
 
+  // 自動壓縮圖片至 1MB 以內（保留清晰畫質，避免手機原圖過大被擋）
+  const compressImageUnder1MB = async (sourceFile: File): Promise<File> => {
+    const MAX_BYTES = 950 * 1024; // 留緩衝確保穩穩 < 1MB
+    if (sourceFile.size <= MAX_BYTES && ['image/jpeg', 'image/png'].includes(sourceFile.type)) {
+      return sourceFile;
+    }
+
+    const bitmapUrl = URL.createObjectURL(sourceFile);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('圖片讀取失敗'));
+        el.src = bitmapUrl;
+      });
+
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('無法初始化畫布');
+
+      let maxSide = 1600;
+      const qualities = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35];
+
+      for (let round = 0; round < 3; round++) {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (Math.max(width, height) > maxSide) {
+          const scale = maxSide / Math.max(width, height);
+          width = Math.round(width * scale);
+          height = Math.round(height * scale);
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        for (const q of qualities) {
+          const blob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, 'image/jpeg', q)
+          );
+          if (blob && blob.size <= MAX_BYTES) {
+            const baseName = sourceFile.name.replace(/\.[^.]+$/, '') || 'equipment';
+            return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+          }
+        }
+        maxSide = Math.round(maxSide * 0.75);
+      }
+
+      throw new Error('圖片過大，無法壓縮至 1MB 以內');
+    } finally {
+      URL.revokeObjectURL(bitmapUrl);
+    }
+  };
+
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Format Validation
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
+    // Format Validation (支援常見 JPG / PNG / WebP)
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
       alert(t('photoFormatError'));
-      return;
-    }
-
-    // Size Validation (1MB)
-    if (file.size > 1024 * 1024) {
-      alert(t('photoSizeError'));
       return;
     }
 
     setIsUploadingPhoto(true);
     try {
+      // 0. 若超過 1MB 自動等比例縮放與壓縮至 < 1MB
+      const readyFile = await compressImageUnder1MB(file);
+
       // 1. Upload new photo
-      const newUrl = await StorageService.uploadEquipmentPhoto(file, user.uid, user.currentOrganizationId);
+      const newUrl = await StorageService.uploadEquipmentPhoto(readyFile, user.uid, user.currentOrganizationId);
 
       // 2. Delete old photo if it exists
       if (photoUrl) {
@@ -904,7 +957,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                   <div className="space-y-2">
                     <label className="text-sm font-bold text-slate-700 flex items-center gap-2">
                       <ImageIcon className="w-4 h-4" />
-                      {t('equipmentPhoto')} <span className="text-xs text-slate-400 font-normal ml-2">Max 1MB</span>
+                      {t('equipmentPhoto')} <span className="text-xs text-slate-400 font-normal ml-2">自動壓縮 &lt; 1MB</span>
                     </label>
                     <div className="flex items-center gap-3 p-3 bg-slate-50 border-2 border-slate-200 rounded-lg">
                       <div className="w-14 h-14 bg-white border-2 border-slate-200 rounded-lg overflow-hidden flex-shrink-0 relative group">
