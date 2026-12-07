@@ -8,6 +8,8 @@ import { useEquipment, useLightSettings, useSystemSettings, useDeleteEquipment, 
 // import { calculateNextInspectionDate, getInspectionStatus } from '../utils/dateUtils'; // Deprecated for this view
 import { getFrequencyStatus, getNextInspectionDate } from '../utils/inspectionUtils';
 import QRCode from 'qrcode';
+import { ref, getMetadata } from 'firebase/storage';
+import { storage } from '../services/firebase';
 
 interface MyEquipmentProps {
   user: UserProfile;
@@ -74,6 +76,65 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
 
   // UI State for Photo Popup
   const [viewPhoto, setViewPhoto] = useState<{ url: string, name: string } | null>(null);
+  const [viewPhotoSize, setViewPhotoSize] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!viewPhoto?.url) {
+      setViewPhotoSize(null);
+      return;
+    }
+    let cancelled = false;
+    setViewPhotoSize(null);
+
+    const formatBytes = (bytes: number): string => {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    };
+
+    const resolveSize = async () => {
+      const url = viewPhoto.url;
+      // 1. data: URI（如 Demo SVG 或 Base64）直接計算位元組數
+      if (url.startsWith('data:')) {
+        const commaIdx = url.indexOf(',');
+        const payload = commaIdx >= 0 ? url.slice(commaIdx + 1) : url;
+        const bytes = url.includes(';base64,')
+          ? Math.floor((payload.length * 3) / 4)
+          : new Blob([decodeURIComponent(payload)]).size;
+        if (!cancelled) setViewPhotoSize(formatBytes(bytes));
+        return;
+      }
+
+      // 2. Firebase Storage 網址直接讀 Metadata（零下載流量、最精準）
+      if (storage && url.includes('firebasestorage.googleapis.com')) {
+        try {
+          const meta = await getMetadata(ref(storage, url));
+          if (!cancelled && typeof meta.size === 'number') {
+            setViewPhotoSize(formatBytes(meta.size));
+            return;
+          }
+        } catch {
+          // fallback to HEAD
+        }
+      }
+
+      // 3. 一般外部網址嘗試 HEAD 讀取 Content-Length
+      try {
+        const res = await fetch(url, { method: 'HEAD' });
+        const len = Number(res.headers.get('content-length'));
+        if (!cancelled && Number.isFinite(len) && len > 0) {
+          setViewPhotoSize(formatBytes(len));
+        }
+      } catch {
+        // 跨域未開放 Content-Length 時略過不顯示
+      }
+    };
+
+    resolveSize();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewPhoto?.url]);
 
   // UI State for Delete Confirmation
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string, name: string } | null>(null);
@@ -847,7 +908,14 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
               </div>
 
               <div className="text-center px-4 mb-6">
-                <h3 className="font-bold text-xl text-white mb-1">{viewPhoto.name}</h3>
+                <div className="flex items-center justify-center gap-2.5 flex-wrap">
+                  <h3 className="font-bold text-xl text-white">{viewPhoto.name}</h3>
+                  {viewPhotoSize && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-xs font-mono font-bold text-cyan-200">
+                      {viewPhotoSize}
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 w-full">
