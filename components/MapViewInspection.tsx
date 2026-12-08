@@ -676,9 +676,49 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         setCheckResults(prev => ({ ...prev, [itemId]: value }));
     };
 
+    // 當縮放比例回到 <= 100% 全圖時，自動鎖定並歸回正中央；放大狀態下自動套用邊界保護防止白圖脫離視野
+    const clampPanPosition = (rawX: number, rawY: number, targetZoom = zoom, rotDeg = rotation) => {
+        if (targetZoom <= 1) {
+            return { x: 0, y: 0 };
+        }
+        const bw = baseMapSize?.w || 600;
+        const bh = baseMapSize?.h || 450;
+        const vw = viewportSize.w || 800;
+        const vh = viewportSize.h || 600;
+        const isRot90 = Math.abs(rotDeg % 180) === 90;
+        const effW = (isRot90 ? bh : bw) * targetZoom;
+        const effH = (isRot90 ? bw : bh) * targetZoom;
+
+        // 允許將圖面四邊角落完整拉進視野中央（含導引卡與工具列緩衝），但禁止整張白圖被拖出畫面外
+        const maxX = Math.max(90, (effW - vw) / 2 + Math.min(vw * 0.35, 220));
+        const maxY = Math.max(90, (effH - vh) / 2 + Math.min(vh * 0.35, 180));
+        return {
+            x: Math.min(maxX, Math.max(-maxX, rawX)),
+            y: Math.min(maxY, Math.max(-maxY, rawY)),
+        };
+    };
+
+    useEffect(() => {
+        if (zoom <= 1) {
+            if (position.x !== 0 || position.y !== 0) {
+                setPosition({ x: 0, y: 0 });
+            }
+            if (focusedMarkerKey) {
+                setFocusedMarkerKey(null);
+                preFocusViewRef.current = null;
+            }
+        } else {
+            setPosition(prev => {
+                const clamped = clampPanPosition(prev.x, prev.y, zoom, rotation);
+                return (clamped.x === prev.x && clamped.y === prev.y) ? prev : clamped;
+            });
+        }
+    }, [zoom, rotation, baseMapSize?.w, baseMapSize?.h]);
+
     // --- Drag, Pan & Multi-Touch Pinch-to-Zoom Handlers ---
     const handlePointerDown = (e: React.PointerEvent) => {
-        if ((e.target as HTMLElement).closest('button')) return;
+        const targetEl = e.target as HTMLElement;
+        if (targetEl.closest('button') || targetEl.closest('[data-hud-overlay]')) return;
 
         activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
         try {
@@ -687,6 +727,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             // ignore
         }
 
+        // 雙指捏合縮放在任何比例（含 <= 100%）皆可使用
         if (activePointersRef.current.size === 2) {
             const pts = Array.from(activePointersRef.current.values());
             const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -695,7 +736,8 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             return;
         }
 
-        if (activePointersRef.current.size === 1) {
+        // 單指/滑鼠平移僅在放大（> 100%）時啟用；全圖（<= 100%）鎖定置中防誤觸亂跑
+        if (activePointersRef.current.size === 1 && zoom > 1) {
             setIsDragging(true);
             dragStartRef.current = {
                 x: e.clientX - position.x,
@@ -717,11 +759,14 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             return;
         }
 
-        if (!isDragging || activePointersRef.current.size > 1) return;
-        setPosition({
-            x: e.clientX - dragStartRef.current.x,
-            y: e.clientY - dragStartRef.current.y
-        });
+        if (!isDragging || activePointersRef.current.size > 1 || zoom <= 1) return;
+        const nextPos = clampPanPosition(
+            e.clientX - dragStartRef.current.x,
+            e.clientY - dragStartRef.current.y,
+            zoom,
+            rotation
+        );
+        setPosition(nextPos);
     };
 
     const handlePointerUp = (e: React.PointerEvent) => {
@@ -731,13 +776,15 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
         if (activePointersRef.current.size === 0) {
             setIsDragging(false);
-        } else if (activePointersRef.current.size === 1) {
+        } else if (activePointersRef.current.size === 1 && zoom > 1) {
             const [remaining] = Array.from(activePointersRef.current.values());
             dragStartRef.current = {
                 x: remaining.x - position.x,
                 y: remaining.y - position.y
             };
             setIsDragging(true);
+        } else {
+            setIsDragging(false);
         }
         try {
             (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
@@ -752,6 +799,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         setRotation(currentMap?.rotation || 0);
         setFocusedMarkerKey(null);
         preFocusViewRef.current = null;
+        setHudOffset({ x: 0, y: 0 });
     };
 
 
@@ -1311,22 +1359,23 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                 onCancel={alertConfig.onCancel || (() => setAlertConfig(prev => ({ ...prev, isOpen: false })))}
             />
 
-            {/* Map Container（導引卡與工具列皆置於深色畫布區內，不再壓住上方白色標題列） */}
+            {/* Map Container（全圖 <= 100% 時鎖定置中一般游標；放大 > 100% 時顯示手掌拖曳游標並限制邊界） */}
             <div
                 ref={mapViewportRef}
-                className="flex-1 overflow-hidden relative bg-slate-800 touch-none cursor-move select-none"
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                className={`flex-1 overflow-hidden relative bg-slate-800 touch-none select-none ${
+                    zoom > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-default'
+                }`}
             >
                 <div
                     ref={imageContainerRef}
-                    className="absolute inset-0 flex items-center justify-center"
-                    onPointerDown={handlePointerDown}
-                    onPointerMove={handlePointerMove}
-                    onPointerUp={handlePointerUp}
-                    onPointerCancel={handlePointerUp}
-                    onPointerLeave={handlePointerUp}
+                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
                     style={{
                         transform: `translate(${position.x}px, ${position.y}px) rotate(${rotation}deg)`,
-                        transition: isDragging ? 'none' : 'transform 0.12s ease-out',
+                        transition: isDragging ? 'none' : 'transform 0.16s ease-out',
                     }}
                 >
                     {currentMap && (
@@ -1573,24 +1622,46 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                             className="absolute top-2.5 left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-xl py-1.5 px-2.5 shadow-xl border border-slate-200/90 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none"
                         >
                             <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
-                                <span className="text-xs font-extrabold text-slate-900 truncate max-w-[100px] sm:max-w-[110px]">{userLocation.name}</span>
-                                {activeTarget && activeTarget.marker.id !== userLocation.markerId && (
+                                <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
+                                {activeTarget ? (
                                     <>
-                                        <span className="text-slate-400 text-[11px] font-bold shrink-0">➔</span>
-                                        <span className="text-xs font-black text-blue-700 truncate max-w-[110px] sm:max-w-[120px]">{activeTarget.eq.name}</span>
+                                        <span className="text-[11px] font-mono font-extrabold text-white bg-slate-800 px-1.5 py-0.5 rounded shrink-0">
+                                            {activeTarget.eq.barcode}
+                                        </span>
+                                        <span className="text-xs font-black text-slate-900 truncate">
+                                            {activeTarget.eq.name}
+                                        </span>
+                                        <span className="text-[10px] font-black text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
+                                            {activeTarget.step}/{inspectionRoute.length}
+                                        </span>
                                     </>
+                                ) : (
+                                    <span className="text-xs font-extrabold text-emerald-700 truncate">待檢設備皆已完成</span>
                                 )}
                             </div>
-                            <span className="text-[11px] text-white font-bold flex items-center gap-0.5 bg-blue-600 px-2 py-0.5 rounded-md shadow-xs shrink-0">
-                                展開 <ChevronDown className="w-3 h-3" />
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleResetView();
+                                    }}
+                                    className="text-[11px] font-extrabold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 px-2 py-0.5 rounded-md flex items-center gap-1 transition-colors cursor-pointer"
+                                    title="重置地圖縮放與視角"
+                                >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>{t('resetView')}</span>
+                                </button>
+                                <span className="text-[11px] text-white font-bold flex items-center gap-0.5 bg-blue-600 px-2 py-0.5 rounded-md shadow-xs">
+                                    展開 <ChevronDown className="w-3 h-3" />
+                                </span>
+                            </div>
                         </div>
                     ) : (
                         <div
                             data-hud-overlay
                             style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
-                            className="absolute top-2.5 left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 sm:w-[292px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl p-2 sm:p-2.5 shadow-xl border border-slate-200/90 select-none"
+                            className="absolute top-2.5 left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 sm:w-[336px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl p-2 sm:p-2.5 shadow-xl border border-slate-200/90 select-none"
                         >
                             {/* 頂部標題列（按住可拖曳移動位置，雙擊歸位） */}
                             <div
@@ -1607,22 +1678,21 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                     </div>
                                     <span className="font-black text-xs sm:text-[13px] text-slate-900 tracking-tight shrink-0">巡檢路徑導引</span>
                                     {inspectionRoute.length > 0 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowFullRoute(prev => !prev)}
-                                            className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border transition-all flex items-center gap-0.5 cursor-pointer shrink-0 ${
-                                                showFullRoute
-                                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                                            }`}
-                                            title="開關圖面上的完整待檢巡檢路徑"
-                                        >
-                                            <MapPin className={`w-2.5 h-2.5 ${showFullRoute ? 'text-white' : 'text-slate-500'}`} />
-                                            <span>{showFullRoute ? '全路徑:開' : '全路徑:關'}</span>
-                                        </button>
+                                        <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
+                                            剩餘 {inspectionRoute.length} 站
+                                        </span>
                                     )}
                                 </div>
-                                <div className="flex items-center gap-0.5 shrink-0">
+                                <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={handleResetView}
+                                        className="px-2 py-1 bg-slate-100 hover:bg-slate-200 active:scale-95 border border-slate-300 rounded-lg text-[11px] font-extrabold text-slate-700 flex items-center gap-1 transition-all cursor-pointer"
+                                        title="重置地圖縮放、旋轉與導引框位置"
+                                    >
+                                        <RotateCcw className="w-3 h-3 text-slate-600 shrink-0" />
+                                        <span>{t('resetView')}</span>
+                                    </button>
                                     <button
                                         onClick={() => setIsHudCollapsed(true)}
                                         className="text-slate-400 hover:text-slate-800 p-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
@@ -1640,23 +1710,9 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 </div>
                             </div>
 
-                            {/* 當前所在列 */}
-                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200/90 mb-2">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse ring-2 ring-red-200 shrink-0" />
-                                    <span className="text-[11px] font-bold text-slate-500 shrink-0">目前所在：</span>
-                                    <span className="font-black text-xs text-slate-900 truncate">{userLocation.name}</span>
-                                </div>
-                                {inspectionRoute.length > 0 && (
-                                    <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
-                                        剩餘 {inspectionRoute.length} 站
-                                    </span>
-                                )}
-                            </div>
-
                             {/* 下一個目標推薦卡片（緊湊清晰，點檢與略過移至底部工具列方便單手操作） */}
                             {activeTarget ? (
-                                <div className="p-2 bg-blue-50/75 border border-blue-200 rounded-xl space-y-1.5">
+                                <div className="p-2.5 bg-blue-50/75 border border-blue-200 rounded-xl space-y-2">
                                     <div className="flex items-center justify-between gap-1.5">
                                         <span className="text-[11px] font-extrabold text-blue-800">
                                             {activeTarget.marker.id === userLocation.markerId ? '📍 原地待檢' : '👉 推薦下一站'}
@@ -1703,18 +1759,34 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                             </div>
                                         </div>
 
-                                        <button
-                                            onClick={() => focusMarker(activeTarget.marker.x, activeTarget.marker.y, activeTarget.marker.id)}
-                                            className={`px-2.5 py-1.5 active:scale-95 text-white font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 shadow-sm transition-all cursor-pointer shrink-0 ${
-                                                focusedMarkerKey === activeTarget.marker.id && zoom > 1.8
-                                                    ? 'bg-slate-700 hover:bg-slate-800'
-                                                    : 'bg-blue-600 hover:bg-blue-700'
-                                            }`}
-                                            title={focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '再次點擊恢復原本大小' : '地圖平移並聚焦此設備'}
-                                        >
-                                            <Crosshair className="w-3 h-3 shrink-0" />
-                                            <span>{focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '全圖' : '聚焦'}</span>
-                                        </button>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowFullRoute(prev => !prev)}
+                                                className={`px-2.5 py-1.5 active:scale-95 font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 transition-all cursor-pointer shrink-0 border ${
+                                                    showFullRoute
+                                                        ? 'bg-indigo-600 hover:bg-indigo-700 text-white border-indigo-600 shadow-sm'
+                                                        : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300 shadow-xs'
+                                                }`}
+                                                title="開關圖面上的完整待檢巡檢引導路徑"
+                                            >
+                                                <Navigation className={`w-3 h-3 shrink-0 ${showFullRoute ? 'text-white' : 'text-slate-500'}`} />
+                                                <span>{showFullRoute ? '引導:開' : '引導:關'}</span>
+                                            </button>
+
+                                            <button
+                                                onClick={() => focusMarker(activeTarget.marker.x, activeTarget.marker.y, activeTarget.marker.id)}
+                                                className={`px-2.5 py-1.5 active:scale-95 text-white font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 shadow-sm transition-all cursor-pointer shrink-0 ${
+                                                    focusedMarkerKey === activeTarget.marker.id && zoom > 1.8
+                                                        ? 'bg-slate-700 hover:bg-slate-800'
+                                                        : 'bg-blue-600 hover:bg-blue-700'
+                                                }`}
+                                                title={focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '再次點擊恢復原本大小' : '地圖平移並聚焦此設備'}
+                                            >
+                                                <Crosshair className="w-3 h-3 shrink-0" />
+                                                <span>{focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '全圖' : '聚焦'}</span>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             ) : (
@@ -1797,9 +1869,14 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     >
                         <ZoomOut className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
-                    <span className="text-[11px] sm:text-xs font-bold text-slate-500 min-w-[2.2rem] sm:min-w-[2.8rem] text-center select-none shrink-0 tabular-nums">
+                    <button
+                        type="button"
+                        onClick={handleResetView}
+                        className="text-[11px] sm:text-xs font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded px-1 py-0.5 min-w-[2.2rem] sm:min-w-[2.8rem] text-center select-none shrink-0 tabular-nums transition-colors cursor-pointer"
+                        title="點擊可重置為 100% 預設視角"
+                    >
                         {Math.round(zoom * 100)}%
-                    </span>
+                    </button>
                     <button
                         onClick={() => setZoom(z => Math.min(4, z + 0.25))}
                         className="p-1 sm:p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer shrink-0"
@@ -1814,12 +1891,6 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         title={t('rotate')}
                     >
                         <RotateCw className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </button>
-                    <button
-                        onClick={handleResetView}
-                        className="px-2 sm:px-3 py-1 sm:py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full text-[11px] sm:text-xs font-bold text-slate-600 transition-colors shrink-0 cursor-pointer"
-                    >
-                        {t('resetView')}
                     </button>
                 </div>
             </div>
