@@ -170,9 +170,9 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
     document.body.removeChild(link);
   };
 
-  // 自動壓縮圖片至 1MB 以內（保留清晰畫質，避免手機原圖過大被擋）
-  const compressImageUnder1MB = async (sourceFile: File): Promise<File> => {
-    const MAX_BYTES = 950 * 1024; // 留緩衝確保穩穩 < 1MB
+  // 自動壓縮圖片至 300KB 以內（長邊 1280px、起始品質 0.8，兼顧清晰度與載入速度）
+  const compressImageUnder300KB = async (sourceFile: File): Promise<File> => {
+    const MAX_BYTES = 295 * 1024; // 留緩衝確保穩穩 < 300KB
     if (sourceFile.size <= MAX_BYTES && ['image/jpeg', 'image/png'].includes(sourceFile.type)) {
       return sourceFile;
     }
@@ -190,8 +190,8 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('無法初始化畫布');
 
-      let maxSide = 1600;
-      const qualities = [0.85, 0.75, 0.65, 0.55, 0.45, 0.35];
+      let maxSide = 1280;
+      const qualities = [0.8, 0.72, 0.64, 0.55, 0.45, 0.35];
 
       for (let round = 0; round < 3; round++) {
         let width = img.naturalWidth || img.width;
@@ -220,7 +220,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
         maxSide = Math.round(maxSide * 0.75);
       }
 
-      throw new Error('圖片過大，無法壓縮至 1MB 以內');
+      throw new Error('圖片過大，無法壓縮至 300KB 以內');
     } finally {
       URL.revokeObjectURL(bitmapUrl);
     }
@@ -238,8 +238,8 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
 
     setIsUploadingPhoto(true);
     try {
-      // 0. 若超過 1MB 自動等比例縮放與壓縮至 < 1MB
-      const readyFile = await compressImageUnder1MB(file);
+      // 0. 若超過 300KB 自動等比例縮放（長邊 1280px）與壓縮至 < 300KB
+      const readyFile = await compressImageUnder300KB(file);
 
       // 1. Upload new photo
       const newUrl = await StorageService.uploadEquipmentPhoto(readyFile, user.uid, user.currentOrganizationId);
@@ -957,7 +957,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                   <div className="space-y-2">
                     <label className="text-sm font-bold text-slate-700 flex items-center gap-2">
                       <ImageIcon className="w-4 h-4" />
-                      {t('equipmentPhoto')} <span className="text-xs text-slate-400 font-normal ml-2">自動壓縮 &lt; 1MB</span>
+                      {t('equipmentPhoto')} <span className="text-xs text-slate-400 font-normal ml-2">自動壓縮 &lt; 300KB</span>
                     </label>
                     <div className="flex items-center gap-3 p-3 bg-slate-50 border-2 border-slate-200 rounded-lg">
                       <div className="w-14 h-14 bg-white border-2 border-slate-200 rounded-lg overflow-hidden flex-shrink-0 relative group">
@@ -982,7 +982,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                         {isUploadingPhoto ? t('uploading') : t('uploadPhoto')}
                         <input
                           type="file"
-                          accept="image/png, image/jpeg"
+                          accept="image/png, image/jpeg, image/webp"
                           className="hidden"
                           onChange={handlePhotoUpload}
                           disabled={isUploadingPhoto}
