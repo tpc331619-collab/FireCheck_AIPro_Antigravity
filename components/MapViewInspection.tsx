@@ -790,14 +790,15 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
 
             console.log('[handleSubmit] Save Complete');
 
-            // Refresh reports to get the latest status (including items)
-            const updatedReports = await StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId);
-            setReports(updatedReports);
-
-            // Sync local equipment data
+            // Sync local equipment data immediately (reports state was already optimistically updated above)
             setAllEquipment(prev => prev.map(e =>
                 e.id === currentEquipment.id ? { ...e, tags: finalTags, lastInspectedDate: now } : e
             ));
+
+            // Background refresh from cache-backed storage without blocking UI toast/close
+            StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId)
+                .then(setReports)
+                .catch(console.error);
 
             showToast('✅ 提交成功！');
 
@@ -821,54 +822,56 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
     };
 
-    const getMarkerColor = (marker: EquipmentMarker): string => {
-        console.log('[getMarkerColor] Marker:', marker.id, 'equipmentId:', marker.equipmentId);
+    // O(1) 設備索引與最新異常狀態快取，避免平移/縮放/拖曳導引卡時每幀重跑 O(M × R) 篩選與 console.log
+    const equipmentByBarcode = useMemo(() => {
+        const map = new Map<string, EquipmentDefinition>();
+        allEquipment.forEach(e => {
+            if (e.barcode) map.set(e.barcode, e);
+        });
+        return map;
+    }, [allEquipment]);
 
-        if (!marker.equipmentId) {
-            console.log('[getMarkerColor] No equipmentId, returning gray');
-            return 'bg-slate-400';
-        }
-
-        const equipment = allEquipment.find(e => e.barcode === marker.equipmentId);
-        console.log('[getMarkerColor] Looking for barcode:', marker.equipmentId, 'Found:', equipment?.name || 'NOT FOUND');
-
-        if (!equipment) {
-            console.log('[getMarkerColor] Equipment not found, returning gray. Available barcodes:', allEquipment.map(e => e.barcode).join(', '));
-            return 'bg-slate-400';
-        }
-
-        // Check if abnormal in LATEST report only
-        const relevantReports = reports
-            .filter(r => r.items?.some(i => i.equipmentId === equipment.id))
-            .sort((a, b) => b.date - a.date);
-
-        if (relevantReports.length > 0) {
-            const latestItem = relevantReports[0].items?.find(i => i.equipmentId === equipment.id);
-            if (latestItem?.status === InspectionStatus.Abnormal) {
-                return lightSettings?.abnormal?.color ? '' : 'bg-orange-500';
+    const abnormalEquipmentIds = useMemo(() => {
+        const seen = new Set<string>();
+        const abnormal = new Set<string>();
+        const sorted = [...reports].sort((a, b) => b.date - a.date);
+        for (const r of sorted) {
+            if (!r.items) continue;
+            for (const item of r.items) {
+                if (!item.equipmentId || seen.has(item.equipmentId)) continue;
+                seen.add(item.equipmentId);
+                if (item.status === InspectionStatus.Abnormal) {
+                    abnormal.add(item.equipmentId);
+                }
             }
+        }
+        return abnormal;
+    }, [reports]);
+
+    const getMarkerColor = (marker: EquipmentMarker): string => {
+        if (!marker.equipmentId) return 'bg-slate-400';
+
+        const equipment = equipmentByBarcode.get(marker.equipmentId);
+        if (!equipment) return 'bg-slate-400';
+
+        // Check if abnormal in LATEST report only (O(1))
+        if (abnormalEquipmentIds.has(equipment.id)) {
+            return lightSettings?.abnormal?.color ? '' : 'bg-orange-500';
         }
 
         // Check frequency status
         // 1. Check Override first (Robust Multi-Key)
-        const overrideTime = inspectedOverrides[marker.equipmentId] || (equipment && inspectedOverrides[equipment.id]);
-
-        if (overrideTime) {
-            // If overridden within last 24 hours, show GREEN
-            if (Date.now() - overrideTime < 24 * 60 * 60 * 1000) {
-                console.log('[getMarkerColor] OVERRIDE HIT for:', marker.equipmentId);
-                return 'bg-emerald-500';
-            }
+        const overrideTime = inspectedOverrides[marker.equipmentId] || inspectedOverrides[equipment.id];
+        if (overrideTime && Date.now() - overrideTime < 24 * 60 * 60 * 1000) {
+            return 'bg-emerald-500';
         }
 
         const status = getFrequencyStatus(equipment, lightSettings);
-        console.log('[getMarkerColor]', equipment.name, '- lastInspectedDate:', equipment.lastInspectedDate, 'status:', status, 'renderKey:', renderKey);
-
         switch (status) {
             case 'PENDING': return 'bg-red-500';
             case 'CAN_INSPECT': return 'bg-yellow-400';
-            case 'UNNECESSARY': return 'bg-emerald-500'; // Default Green (matches Editor)
-            case 'COMPLETED': return 'bg-emerald-500'; // Green for Completed
+            case 'UNNECESSARY': return 'bg-emerald-500';
+            case 'COMPLETED': return 'bg-emerald-500';
             default: return 'bg-slate-400';
         }
     };
@@ -876,21 +879,10 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     const getMarkerStyle = (marker: EquipmentMarker): React.CSSProperties => {
         if (!marker.equipmentId) return {};
 
-        const equipment = allEquipment.find(e => e.barcode === marker.equipmentId);
-
-        if (equipment) {
-            // Check abnormal first (LATEST Only)
-            const relevantReports = reports
-                .filter(r => (r.items || []).some(i => i.equipmentId === equipment.id))
-                .sort((a, b) => b.date - a.date);
-
-            if (relevantReports.length > 0) {
-                const latestItem = (relevantReports[0].items || []).find(i => i.equipmentId === equipment.id);
-                if (latestItem?.status === InspectionStatus.Abnormal) {
-                    if (lightSettings?.abnormal?.color) return { backgroundColor: lightSettings.abnormal.color };
-                    return { backgroundColor: '#f97316' };
-                }
-            }
+        const equipment = equipmentByBarcode.get(marker.equipmentId);
+        if (equipment && abnormalEquipmentIds.has(equipment.id)) {
+            if (lightSettings?.abnormal?.color) return { backgroundColor: lightSettings.abnormal.color };
+            return { backgroundColor: '#f97316' };
         }
 
         // Check Override (Robust Multi-Key)

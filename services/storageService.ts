@@ -9,12 +9,67 @@ const EQUIP_STORAGE_KEY = 'firecheck_equipments';
 // 預設集合名稱
 const DB_COLLECTION = 'equipments';
 
+// 記憶體快取：避免整年度數百張報表每次重複查詢 items 子集合 (N+1 問題)
+const _reportItemsCache = new Map<string, { fingerprint: string; items: InspectionItem[] }>();
+const _inFlightReportItems = new Map<string, Promise<InspectionItem[]>>();
+const _mapsCache = new Map<string, { ts: number; data: EquipmentMap[] }>();
+const MAPS_CACHE_TTL_MS = 2 * 60 * 1000; // 2 分鐘
+
+function getReportFingerprint(r: any): string {
+  const s = r.stats || {};
+  return `${r.date || 0}_${r.overallStatus || ''}_${s.total ?? ''}_${s.passed ?? ''}_${s.failed ?? ''}_${s.fixed ?? ''}_${s.others ?? ''}`;
+}
+
+async function hydrateReportsItemsCached(
+  collectionName: string,
+  reports: InspectionReport[],
+  forceRefreshIds?: Set<string>
+): Promise<void> {
+  if (!db || reports.length === 0) return;
+  await Promise.all(
+    reports.map(async (report) => {
+      const cacheKey = `${collectionName}/${report.id}`;
+      const fp = getReportFingerprint(report);
+      const isForced = !!forceRefreshIds?.has(report.id);
+      const cached = _reportItemsCache.get(cacheKey);
+      if (cached && !isForced && cached.fingerprint === fp) {
+        report.items = cached.items;
+        return;
+      }
+
+      let inFlight = !isForced ? _inFlightReportItems.get(cacheKey) : undefined;
+      if (!inFlight) {
+        inFlight = getDocs(collection(db!, collectionName, report.id, 'items'))
+          .then((itemsSnap) => {
+            const items = itemsSnap.docs.map((d) => d.data() as InspectionItem);
+            _reportItemsCache.set(cacheKey, { fingerprint: fp, items });
+            return items;
+          })
+          .finally(() => {
+            _inFlightReportItems.delete(cacheKey);
+          });
+        _inFlightReportItems.set(cacheKey, inFlight);
+      }
+
+      report.items = await inFlight;
+    })
+  );
+}
+
 export const StorageService = {
   isGuest: false,
   _pendingCount: 0,
   _listeners: [] as ((count: number) => void)[],
 
+  clearCaches() {
+    _reportItemsCache.clear();
+    _mapsCache.clear();
+  },
+
   setGuestMode(enabled: boolean) {
+    if (this.isGuest !== enabled) {
+      _mapsCache.clear();
+    }
     this.isGuest = enabled;
   },
 
@@ -87,6 +142,31 @@ export const StorageService = {
       }
     },
 
+  /**
+   * 僅取得「今日 (00:00 起)」的報表與細項：
+   * 先以單次查詢拉回當年度報表標頭，過濾出今日報表後，僅針對今日那 1~2 張報表載入 items 子集合，
+   * 避免清單檢查 / 地圖檢視每次載入或送出時觸發整年度數百次子集合查詢。
+   */
+  async getTodayReports(userId: string, organizationId?: string | null): Promise<InspectionReport[]> {
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const currentYear = now.getFullYear();
+
+    const headers = await this.getReports(userId, currentYear, false, organizationId);
+    const todayReports = headers.filter((r) => {
+      const ts = typeof r.date === 'number' ? r.date : new Date(r.date).getTime();
+      return ts >= startOfDay;
+    });
+
+    if (db && todayReports.length > 0) {
+      const needHydrate = todayReports.filter((r) => !Array.isArray(r.items));
+      if (needHydrate.length > 0) {
+        await hydrateReportsItemsCached(`reports_${currentYear}`, needHydrate);
+      }
+    }
+    return todayReports;
+  },
+
   // Private helper for Firestore fetching
   async _fetchFirestoreReports(userId: string, year ?: number, withItems: boolean = false, organizationId ?: string | null): Promise < InspectionReport[] > {
       if(!db) return [];
@@ -120,11 +200,8 @@ export const StorageService = {
   }
 
       if(withItems) {
-    await Promise.all(reports.map(async (report) => {
-      const itemsSnap = await getDocs(collection(db, collectionName, report.id, 'items'));
-      report.items = itemsSnap.docs.map(d => d.data() as InspectionItem);
-    }));
-  }
+        await hydrateReportsItemsCached(collectionName, reports);
+      }
 
       return reports.sort((a, b) => b.date - a.date);
 } catch (e) {
@@ -163,7 +240,20 @@ export const StorageService = {
           q = query(collection(db!, collectionName), where('userId', '==', userId));
         }
 
+        let isFirstSnapshot = true;
         unsubscribe = onSnapshot(q, async (snapshot) => {
+          const forceIds = new Set<string>();
+          if (!isFirstSnapshot) {
+            snapshot.docChanges().forEach((change) => {
+              if (change.type === 'added' || change.type === 'modified') {
+                forceIds.add(change.doc.id);
+              } else if (change.type === 'removed') {
+                _reportItemsCache.delete(`${collectionName}/${change.doc.id}`);
+              }
+            });
+          }
+          isFirstSnapshot = false;
+
           let reports = snapshot.docs.map(d => ({ ...(d.data() as any), id: d.id } as InspectionReport));
 
           // Client-side filtering
@@ -178,11 +268,8 @@ export const StorageService = {
             }
           }
 
-          // Fetch items for each report
-          await Promise.all(reports.map(async (report) => {
-            const itemsSnap = await getDocs(collection(db!, collectionName, report.id, 'items'));
-            report.items = itemsSnap.docs.map(d => d.data() as InspectionItem);
-          }));
+          // 增量快取載入 items：未變更的歷史報表 0ms 命中記憶體快取
+          await hydrateReportsItemsCached(collectionName, reports, forceIds);
 
           if (!isCancelled) {
             callback(reports.sort((a, b) => b.date - a.date));
@@ -265,6 +352,10 @@ export const StorageService = {
       }
 
       console.log('[StorageService] Report saved successfully:', reportRef.id);
+      _reportItemsCache.set(`${collectionName}/${reportRef.id}`, {
+        fingerprint: getReportFingerprint(firestoreReport),
+        items: items ? [...items] : []
+      });
       return reportRef.id;
     } catch (e) {
       console.error("Firebase save error", e);
@@ -380,6 +471,7 @@ export const StorageService = {
     }
 
     // 2. Delete main document
+    _reportItemsCache.delete(`${collectionName}/${reportId}`);
     await this._trackOperation(deleteDoc(reportRef));
   } catch (e) {
     console.error("Firebase delete report error", e);
@@ -460,6 +552,7 @@ export const StorageService = {
 
     // If no items left, delete the entire report
     if (items.length === 0) {
+      _reportItemsCache.delete(`${collectionName}/${cleanId}`);
       const reportRef = doc(db, collectionName, cleanId);
       await deleteDoc(reportRef);
       console.log(`[StorageService] Deleted empty report ${cleanId}`);
@@ -476,6 +569,7 @@ export const StorageService = {
     };
 
     // Update parent
+    _reportItemsCache.delete(`${collectionName}/${cleanId}`);
     const reportRef = doc(db, collectionName, cleanId);
     await updateDoc(reportRef, { stats });
 
@@ -537,6 +631,7 @@ export const StorageService = {
       });
       await this._trackOperation(batch.commit());
     }
+    _reportItemsCache.delete(`${collectionName}/${id}`);
   } catch (e) {
     console.error("Firebase update error", e);
     throw e;
@@ -1076,8 +1171,13 @@ return onSnapshot(docRef, (snapshot) => {
   // --- Equipment Map Methods ---
 
   async getEquipmentMaps(userId: string, organizationId ?: string | null): Promise < EquipmentMap[] > {
+  const mapCacheKey = `${this.isGuest ? 'G' : 'U'}_${userId}_${organizationId || 'PERSONAL'}`;
+  const cachedMaps = _mapsCache.get(mapCacheKey);
+  if (cachedMaps && Date.now() - cachedMaps.ts < MAPS_CACHE_TTL_MS) {
+    return cachedMaps.data;
+  }
+
   // Check for Public Guest Access
-  console.log(`[StorageService] getEquipmentMaps: orgId=${organizationId}, isGuest=${this.isGuest}`);
   let useCloud = !this.isGuest && !!db;
 
   if (this.isGuest && db) {
@@ -1116,6 +1216,7 @@ return onSnapshot(docRef, (snapshot) => {
     } else {
       results = results.filter(r => r.organizationId === organizationId);
     }
+    _mapsCache.set(mapCacheKey, { ts: Date.now(), data: results });
     return results;
   } catch (e) {
     console.error("Fetch maps error", e);
@@ -1143,6 +1244,7 @@ return onSnapshot(docRef, (snapshot) => {
   },
 
     async saveEquipmentMap(mapData: Omit<EquipmentMap, 'id'>, userId: string, organizationId ?: string | null): Promise < string > {
+      _mapsCache.clear();
       const KEY = `maps_${userId}`;
       const newMap = { ...mapData, userId, organizationId: organizationId || null, updatedAt: Date.now() };
 
@@ -1174,6 +1276,7 @@ return onSnapshot(docRef, (snapshot) => {
   },
 
   async updateEquipmentMap(map: EquipmentMap): Promise < void> {
+  _mapsCache.clear();
   const KEY = `maps_${map.userId}`;
   if(this.isGuest || !db) {
   const data = localStorage.getItem(KEY);
@@ -1205,6 +1308,7 @@ return onSnapshot(docRef, (snapshot) => {
   },
 
   async deleteEquipmentMap(mapId: string, userId: string): Promise < void> {
+  _mapsCache.clear();
   const KEY = `maps_${userId}`;
   const data = localStorage.getItem(KEY);
   if(data) {

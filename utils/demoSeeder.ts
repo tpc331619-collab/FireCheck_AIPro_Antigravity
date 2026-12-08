@@ -11,6 +11,7 @@ import {
 } from 'firebase/firestore';
 import QRCode from 'qrcode';
 import { db } from '../services/firebase';
+import { StorageService } from '../services/storageService';
 import {
     AbnormalRecord,
     CustomCheckItem,
@@ -202,6 +203,7 @@ export async function resetDemoSandbox(
     } catch {
         // ignore
     }
+    StorageService.clearCaches();
 
     // 寫入預設消防申報倒數（動態設為距今 45 天後，讓評審首頁一眼看到完整倒數與示範申報歷程）
     const nowTs = Date.now();

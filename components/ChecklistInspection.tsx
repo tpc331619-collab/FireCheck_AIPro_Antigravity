@@ -268,7 +268,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                     // For now, let's allow finding the report if building is specific.
 
                     if (selectedBuilding !== 'ALL_BUILDINGS') {
-                        const reports = await StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId);
+                        const reports = await StorageService.getTodayReports(user.uid, user.currentOrganizationId);
                         const today = new Date();
                         const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
 
@@ -307,7 +307,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                         // To show "Checked" status in ALL mode, we need to see if there are reports.
                         // Let's fetch all reports for this site today.
-                        const reports = await StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId);
+                        const reports = await StorageService.getTodayReports(user.uid, user.currentOrganizationId);
                         const today = new Date();
                         const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
 
@@ -562,7 +562,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
             let reportTarget: InspectionReport | null = null;
             if (selectedBuilding === 'ALL_BUILDINGS') {
                 const itemBuilding = inspectingItem.buildingName;
-                const reports = await StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId);
+                const reports = await StorageService.getTodayReports(user.uid, user.currentOrganizationId);
                 const today = new Date();
                 const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
                 let foundReport = reports.find(r => r.buildingName === itemBuilding && (typeof r.date === 'number' ? r.date : new Date(r.date).getTime()) >= startOfDay);

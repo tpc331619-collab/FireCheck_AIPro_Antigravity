@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { X, Upload, Plus, Trash2, Save, MapPin, ZoomIn, ZoomOut, Move, RotateCw, Grid, MousePointer2, Download, Check, ArrowLeft, RefreshCcw, ChevronRight } from 'lucide-react';
 import { StorageService } from '../services/storageService';
 import { UserProfile, EquipmentMap, EquipmentMarker, EquipmentDefinition, InspectionReport, InspectionStatus, LightSettings, SystemSettings } from '../types';
@@ -86,21 +86,18 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     }, [propSystemSettings, user?.uid]);
 
     useEffect(() => {
-        if (isOpen) {
-            console.log("EquipmentMapEditor Mounted"); // Debug Log
-            loadMaps().then((data) => {
-                if (initialMapId && data) {
-                    const target = data.find(m => m.id === initialMapId);
-                    if (target) {
-                        // Small delay to ensure state acts correctly
-                        setTimeout(() => editMap(target), 100);
-                    }
+        if (!isOpen) return;
+        loadMaps().then((data) => {
+            if (initialMapId && data) {
+                const target = data.find(m => m.id === initialMapId);
+                if (target) {
+                    setTimeout(() => editMap(target), 100);
                 }
-            });
-        }
+            }
+        });
         // Also load all equipment definitions for color sync
         StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId).then(setAllEquipment);
-        // Load reports to determine abnormal status
+        // Load reports to determine abnormal status (hits in-memory reportItemsCache)
         StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId).then(setReports);
     }, [isOpen, user.uid, user.currentOrganizationId]);
 
@@ -342,25 +339,38 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         setDraggingMarkerId(null);
     };
 
-    // Helper: Determine dynamic marker color based on equipment status
-    // Helper: Check if marker is abnormal
+    // O(1) 設備索引與異常狀態快取，避免拖曳/縮放時對數百筆報表重複 filter + sort
+    const equipmentByBarcode = useMemo(() => {
+        const map = new Map<string, EquipmentDefinition>();
+        allEquipment.forEach(e => {
+            if (e.barcode) map.set(e.barcode, e);
+        });
+        return map;
+    }, [allEquipment]);
+
+    const abnormalEquipmentIds = useMemo(() => {
+        const seen = new Set<string>();
+        const abnormal = new Set<string>();
+        const sorted = [...reports].sort((a, b) => b.date - a.date);
+        for (const r of sorted) {
+            if (!r.items) continue;
+            for (const item of r.items) {
+                if (!item.equipmentId || seen.has(item.equipmentId)) continue;
+                seen.add(item.equipmentId);
+                if (item.status === InspectionStatus.Abnormal) {
+                    abnormal.add(item.equipmentId);
+                }
+            }
+        }
+        return abnormal;
+    }, [reports]);
+
+    // Helper: Check if marker is abnormal (O(1))
     const isMarkerAbnormal = (marker: EquipmentMarker) => {
         if (!marker.equipmentId) return false;
-
-        // Map Barcode (marker.equipmentId) to UUID (EquipmentDefinition.id) if possible
-        // Because reports store component ID (UUID), but marker likely stores Barcode ("001")
-        const equip = allEquipment.find(e => e.barcode === marker.equipmentId);
-        const targetId = equip ? equip.id : marker.equipmentId; // Fallback to using it as ID if no barcode match
-
-        // Find latest report containing this item
-        const relevantReports = reports.filter(r => r.items?.some(i => i.equipmentId === targetId));
-        if (relevantReports.length > 0) {
-            // Sort descending by date to get latest
-            relevantReports.sort((a, b) => b.date - a.date);
-            const latestItem = relevantReports[0].items?.find(i => i.equipmentId === targetId);
-            return latestItem?.status === InspectionStatus.Abnormal;
-        }
-        return false;
+        const equip = equipmentByBarcode.get(marker.equipmentId);
+        const targetId = equip ? equip.id : marker.equipmentId;
+        return abnormalEquipmentIds.has(targetId);
     };
 
     // Helper: Determine dynamic marker color based on equipment status
@@ -368,11 +378,10 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         if (!marker.equipmentId) return 'bg-slate-400';
 
         // 1. Abnormal Check (Higher Priority)
-        // Check both Barcode and UUID matching in reports
         if (isMarkerAbnormal(marker)) return 'bg-orange-500';
 
         // 2. Frequency/Status Check (Same as ChecklistInspection)
-        const equip = allEquipment.find(e => e.barcode === marker.equipmentId);
+        const equip = equipmentByBarcode.get(marker.equipmentId);
         if (!equip) return 'bg-slate-400'; // Unknown or not linked to valid equipment
 
         const status = getFrequencyStatus(equip, lightSettings);
@@ -396,7 +405,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
             return { backgroundColor: '#f97316' }; // Default Orange
         }
 
-        const equip = allEquipment.find(e => e.barcode === marker.equipmentId);
+        const equip = equipmentByBarcode.get(marker.equipmentId);
         if (!equip) return {};
 
         const status = getFrequencyStatus(equip, lightSettings);

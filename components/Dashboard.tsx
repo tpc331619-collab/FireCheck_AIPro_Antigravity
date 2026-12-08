@@ -545,6 +545,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const handleManualRefresh = async () => {
         setIsRefreshing(true);
         try {
+            StorageService.clearCaches();
             // Invalidate all queries to force refetch
             await queryClient.invalidateQueries();
             // Also manually refresh some local states that aren't managed by React Query yet
@@ -1306,12 +1307,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     // Loading state alias for backward compatibility logic (if any)
     const loading = isReportsLoading; // Use derived loading state
 
+    const prevShowAbnormalRecheckRef = useRef(showAbnormalRecheck);
     useEffect(() => {
-        // Re-fetch reports when returning from Abnormal Recheck view to ensure updates are visible
-        if (!showAbnormalRecheck && (showArchived || searchTerm.trim())) {
+        // 僅在從「異常複檢」畫面返回時重新同步報表，避免在搜尋框每打一個字 (searchTerm) 都觸發全量重抓
+        const wasOpen = prevShowAbnormalRecheckRef.current;
+        prevShowAbnormalRecheckRef.current = showAbnormalRecheck;
+        if (wasOpen && !showAbnormalRecheck) {
             refetchReports();
         }
-    }, [showAbnormalRecheck, showArchived, searchTerm, refetchReports]);
+    }, [showAbnormalRecheck, refetchReports]);
 
 
 
@@ -1360,85 +1364,81 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         return Array.from(locations).sort();
     }, [reports]);
 
-    const filteredReports = reports.filter(r => {
-        // Status filter (Optional optimization: if report status exists, can check here)
-        // But for exact item filtering, we do it at the item level below.
-
-        // Month filter
-        if (selectedMonth !== '') {
-            const reportDate = new Date(r.date);
-            if (reportDate.getMonth() + 1 !== selectedMonth) return false;
-        }
-
-        // Date range filter
-        if (dateRange.start && r.date < new Date(dateRange.start).getTime()) return false;
+    const filteredReports = React.useMemo(() => {
+        const startTs = dateRange.start ? new Date(dateRange.start).getTime() : null;
+        let endTs: number | null = null;
         if (dateRange.end) {
-            // Set end date to end of day (23:59:59)
             const endDate = new Date(dateRange.end);
             endDate.setHours(23, 59, 59, 999);
-            if (r.date > endDate.getTime()) return false;
+            endTs = endDate.getTime();
         }
 
-        return true;
-    });
-
-
+        return reports.filter(r => {
+            if (selectedMonth !== '') {
+                const reportDate = new Date(r.date);
+                if (reportDate.getMonth() + 1 !== selectedMonth) return false;
+            }
+            if (startTs !== null && r.date < startTs) return false;
+            if (endTs !== null && r.date > endTs) return false;
+            return true;
+        });
+    }, [reports, selectedMonth, dateRange.start, dateRange.end]);
 
     const flattenedHistory = React.useMemo(() => {
-        // 1. Flatten first
         const flattened: any[] = [];
-        // Use reports directly (filteredReports is derived from reports)
+        const itemSearchTerm = (searchTerm || '').trim().toLowerCase();
+        const itemLocationFilter = (locationFilter || '').trim().toLowerCase();
+        const itemKeywordSearch = (keywordSearch || '').trim().toLowerCase();
+
         filteredReports.forEach(report => {
             if (!report.items || report.items.length === 0) return;
+            const reportBuildingLower = report.buildingName?.toLowerCase() || '';
+            const reportInspectorLower = report.inspectorName?.toLowerCase() || '';
 
             report.items.forEach(item => {
-                const itemSearchTerm = (searchTerm || '').trim().toLowerCase();
-                const itemLocationFilter = (locationFilter || '').trim().toLowerCase();
-                const itemKeywordSearch = (keywordSearch || '').trim().toLowerCase();
+                const itemNameLower = item.name?.toLowerCase() || '';
+                const itemBarcodeLower = item.barcode?.toLowerCase() || '';
 
                 const matchesHeaderSearch = !itemSearchTerm ||
-                    (item.name?.toLowerCase() || '').includes(itemSearchTerm) ||
-                    (item.barcode?.toLowerCase() || '').includes(itemSearchTerm);
+                    itemNameLower.includes(itemSearchTerm) ||
+                    itemBarcodeLower.includes(itemSearchTerm);
+
+                if (!matchesHeaderSearch) return;
 
                 const matchesNameFilter = !itemLocationFilter ||
-                    (item.name?.toLowerCase() || '').includes(itemLocationFilter);
+                    itemNameLower.includes(itemLocationFilter);
+
+                if (!matchesNameFilter) return;
 
                 const matchesKeyword = !itemKeywordSearch ||
-                    (item.name?.toLowerCase() || '').includes(itemKeywordSearch) ||
-                    (item.barcode?.toLowerCase() || '').includes(itemKeywordSearch) ||
+                    itemNameLower.includes(itemKeywordSearch) ||
+                    itemBarcodeLower.includes(itemKeywordSearch) ||
                     (item.notes?.toLowerCase() || '').includes(itemKeywordSearch) ||
-                    (report.buildingName?.toLowerCase() || '').includes(itemKeywordSearch) ||
-                    (report.inspectorName?.toLowerCase() || '').includes(itemKeywordSearch) ||
+                    reportBuildingLower.includes(itemKeywordSearch) ||
+                    reportInspectorLower.includes(itemKeywordSearch) ||
                     (item.tags && item.tags.some(tag => tag.toLowerCase().includes(itemKeywordSearch)));
+
+                if (!matchesKeyword) return;
 
                 const matchesStatus = filterStatus === 'ALL' ||
                     ((item.status as any) === filterStatus) ||
                     (filterStatus === 'Pass' && ((item.status as string) === 'OK' || (item.status as string) === 'Normal' || item.status === InspectionStatus.Normal)) ||
                     (filterStatus === 'Fail' && ((item.status as string) === 'Abnormal' || item.status === InspectionStatus.Abnormal));
 
-                if (matchesHeaderSearch && matchesNameFilter && matchesKeyword && matchesStatus) {
-                    const flattenedItem = {
+                if (matchesStatus) {
+                    flattened.push({
                         ...item,
                         reportId: report.id,
                         date: report.date,
                         buildingName: report.buildingName,
                         inspectorName: report.inspectorName,
                         overallStatus: report.overallStatus
-                    };
-
-                    // Debug logging for abnormal/fixed items
-                    if ((item.status as string) === 'Abnormal' || item.status === InspectionStatus.Abnormal || (item.status as string) === 'Fixed' || item.status === InspectionStatus.Fixed) {
-                        console.log(`[Dashboard flattenedHistory] Item: ${item.name}, Status: ${item.status}, RepairDate: ${item.repairDate}, RepairNotes: ${item.repairNotes ? 'Yes' : 'No'}`);
-                    }
-
-                    flattened.push(flattenedItem);
+                    });
                 }
             });
         });
 
-        // Return flattened array directly since this is "History" and we want to see all records
         return flattened;
-
     }, [filteredReports, searchTerm, locationFilter, keywordSearch, filterStatus]);
 
     const handleExportFiltered = async () => {

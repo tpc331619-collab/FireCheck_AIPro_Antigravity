@@ -24,11 +24,30 @@ function readCache<T>(key: string): T | undefined {
     }
 }
 
+const _pendingCacheWrites = new Map<string, unknown>();
+let _cacheWriteScheduled = false;
+
+function flushCacheWrites() {
+    _cacheWriteScheduled = false;
+    _pendingCacheWrites.forEach((data, key) => {
+        try {
+            localStorage.setItem(key, JSON.stringify(data));
+        } catch {
+            // Ignore quota exceeded
+        }
+    });
+    _pendingCacheWrites.clear();
+}
+
 function writeCache(key: string, data: unknown) {
-    try {
-        localStorage.setItem(key, JSON.stringify(data));
-    } catch {
-        // Ignore quota exceeded
+    _pendingCacheWrites.set(key, data);
+    if (_cacheWriteScheduled || typeof window === 'undefined') return;
+    _cacheWriteScheduled = true;
+    const ric = (window as any).requestIdleCallback;
+    if (typeof ric === 'function') {
+        ric(flushCacheWrites, { timeout: 1500 });
+    } else {
+        window.setTimeout(flushCacheWrites, 180);
     }
 }
 
