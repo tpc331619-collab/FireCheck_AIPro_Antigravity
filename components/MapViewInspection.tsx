@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { X, ArrowLeft, ZoomIn, ZoomOut, RotateCw, CheckCircle, AlertTriangle, Save, Upload, Camera, Trash2, Tag, Plus, ClipboardCheck, Gauge, Eye, Image as ImageIcon, Navigation, Compass, Crosshair, MapPin, Sliders, RotateCcw, ArrowUp, ArrowRight, ArrowDown, Footprints, Activity, ChevronUp, ChevronDown, FileText } from 'lucide-react';
+import { X, ArrowLeft, ZoomIn, ZoomOut, RotateCw, CheckCircle, AlertTriangle, Save, Upload, Camera, Trash2, Tag, Plus, ClipboardCheck, Gauge, Eye, EyeOff, QrCode, SkipForward, Image as ImageIcon, Navigation, Compass, Crosshair, MapPin, Sliders, RotateCcw, ArrowUp, ArrowRight, ArrowDown, Footprints, Activity, ChevronUp, ChevronDown, FileText } from 'lucide-react';
 import { UserProfile, EquipmentMap, EquipmentMarker, EquipmentDefinition, InspectionReport, InspectionItem, InspectionStatus, CustomCheckItem, LightSettings } from '../types';
 import { StorageService } from '../services/storageService';
 import BarcodeInputModal from './BarcodeInputModal';
 import { getFrequencyStatus, getNextInspectionDate } from '../utils/inspectionUtils';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useLightSettings, HISTORY_KEYS, EQUIPMENT_KEYS } from '../hooks/useSystemData';
+import { useLightSettings, useAbnormalRecords, HISTORY_KEYS, EQUIPMENT_KEYS } from '../hooks/useSystemData';
 import CustomAlertModal from './CustomAlertModal';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -27,9 +27,12 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     // Inspection State
     const [selectedMarker, setSelectedMarker] = useState<EquipmentMarker | null>(null);
     const [isScanningBarcode, setIsScanningBarcode] = useState(false);
+    const [isFreeScanMode, setIsFreeScanMode] = useState(false);
+    const [dimCompletedMarkers, setDimCompletedMarkers] = useState(false);
     const [allEquipment, setAllEquipment] = useState<EquipmentDefinition[]>([]);
     const [currentEquipment, setCurrentEquipment] = useState<EquipmentDefinition | null>(null);
     const { data: lightSettings } = useLightSettings(user);
+    const { data: abnormalRecords = [] } = useAbnormalRecords(user);
     const [reports, setReports] = useState<InspectionReport[]>([]);
 
     // Check Items State
@@ -197,8 +200,58 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     const [focusedMarkerKey, setFocusedMarkerKey] = useState<string | null>(null);
     const preFocusViewRef = useRef<{ zoom: number; position: { x: number; y: number } } | null>(null);
     const dragStartRef = useRef({ x: 0, y: 0 });
+    const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+    const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
 
+    const mapViewportRef = useRef<HTMLDivElement>(null);
     const imageContainerRef = useRef<HTMLDivElement>(null);
+    const mapImageBoxRef = useRef<HTMLDivElement>(null);
+    const [imgNaturalSize, setImgNaturalSize] = useState<{ w: number; h: number } | null>(null);
+    const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+    useEffect(() => {
+        setImgNaturalSize(null);
+    }, [currentMap?.id, currentMap?.imageUrl]);
+
+    useEffect(() => {
+        if (!isOpen || viewMode !== 'INSPECT') return;
+        const el = mapViewportRef.current;
+        if (!el) return;
+        const updateSize = () => {
+            setViewportSize({ w: el.clientWidth, h: el.clientHeight });
+        };
+        updateSize();
+        const ro = new ResizeObserver(updateSize);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [isOpen, viewMode, currentMap?.id]);
+
+    // 計算 100% 基準適配尺寸，縮放時直接改變圖面實體像素寬高（不使用 CSS scale 拉伸點陣貼圖），讓底圖與標記文字在 400% 下依然 100% 銳利清晰
+    const baseMapSize = useMemo(() => {
+        if (!imgNaturalSize || viewportSize.w <= 0 || viewportSize.h <= 0) return null;
+        const maxW = viewportSize.w * 0.94;
+        const maxH = viewportSize.h * 0.88;
+        const fit = Math.min(maxW / imgNaturalSize.w, maxH / imgNaturalSize.h);
+        return {
+            w: Math.max(120, Math.round(imgNaturalSize.w * fit)),
+            h: Math.max(120, Math.round(imgNaturalSize.h * fit))
+        };
+    }, [imgNaturalSize, viewportSize]);
+
+    // 支援電腦滑鼠滾輪縮放（非被動監聽以攔截預設網頁捲動）
+    useEffect(() => {
+        if (!isOpen || viewMode !== 'INSPECT') return;
+        const el = mapViewportRef.current;
+        if (!el) return;
+        const onWheel = (e: WheelEvent) => {
+            if ((e.target as HTMLElement)?.closest('[data-hud-overlay]')) return;
+            e.preventDefault();
+            const step = e.deltaY < 0 ? 0.18 : -0.18;
+            setZoom(z => Math.min(4, Math.max(0.5, Number((z + step).toFixed(2)))));
+        };
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => el.removeEventListener('wheel', onWheel);
+    }, [isOpen, viewMode, currentMap?.id]);
 
     // Load maps and equipment on mount
     useEffect(() => {
@@ -212,7 +265,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             const [mapsData, equipmentData, reportsData] = await Promise.all([
                 StorageService.getEquipmentMaps(user.uid, user.currentOrganizationId),
                 StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId),
-                StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId)
+                StorageService.getTodayReports(user.uid, user.currentOrganizationId)
             ]);
             setMaps(mapsData);
             setAllEquipment(equipmentData);
@@ -244,17 +297,66 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
     };
 
+    // O(1) 設備索引與最新異常狀態快取，供導引路線、樓層統計與每幀標記渲染共用
+    const equipmentByBarcode = useMemo(() => {
+        const map = new Map<string, EquipmentDefinition>();
+        allEquipment.forEach(e => {
+            if (e.barcode) map.set(e.barcode, e);
+        });
+        return map;
+    }, [allEquipment]);
+
+    const abnormalEquipmentIds = useMemo(() => {
+        const abnormal = new Set<string>();
+        // 以「待處理異常 (abnormalRecords)」為準，一旦於異常複檢修復結案即同步解除橘燈
+        abnormalRecords.forEach(r => {
+            if (r.status === 'pending' && !r.fixedDate && r.equipmentId) {
+                abnormal.add(r.equipmentId);
+            }
+        });
+        return abnormal;
+    }, [abnormalRecords]);
+
+    // 各張平面圖即時燈號統計（待檢紅燈 / 異常橘燈 / 可檢黃燈 / 完成綠燈）
+    const mapStatsById = useMemo(() => {
+        const result: Record<string, { pending: number; abnormal: number; canInspect: number; done: number }> = {};
+        const now = Date.now();
+        maps.forEach(mp => {
+            const counts = { pending: 0, abnormal: 0, canInspect: 0, done: 0 };
+            (mp.markers || []).forEach(m => {
+                if (!m.equipmentId) return;
+                const eq = equipmentByBarcode.get(m.equipmentId) || allEquipment.find(e => e.id === m.equipmentId);
+                if (!eq) return;
+                if (abnormalEquipmentIds.has(eq.id)) {
+                    counts.abnormal++;
+                    return;
+                }
+                const overrideTime = inspectedOverrides[m.equipmentId] || inspectedOverrides[eq.id];
+                if (overrideTime && now - overrideTime < 24 * 60 * 60 * 1000) {
+                    counts.done++;
+                    return;
+                }
+                const st = getFrequencyStatus(eq, lightSettings);
+                if (st === 'PENDING') counts.pending++;
+                else if (st === 'CAN_INSPECT') counts.canInspect++;
+                else counts.done++;
+            });
+            result[mp.id] = counts;
+        });
+        return result;
+    }, [maps, equipmentByBarcode, allEquipment, abnormalEquipmentIds, inspectedOverrides, lightSettings]);
+
     // 智能巡檢路線規劃：從當前位置出發，使用 Nearest-Neighbor 最佳化演算法產生全場最佳動線路徑圖
     const inspectionRoute = useMemo(() => {
         if (!userLocation || !currentMap?.markers || currentMap.markers.length === 0) return [];
 
         const today = new Date().setHours(0, 0, 0, 0);
 
-        // 收集今日未巡檢且非綠燈（不需檢查）的設備標記（排除當前所在標記）
+        // 收集今日未巡檢且非綠燈（不需檢查）的設備標記（注意：若起點本身尚未檢查，保留在清單中作為第 1 站，避免起點漏檢）
         const candidates = currentMap.markers
-            .filter(m => m.id !== userLocation.markerId && m.equipmentId)
+            .filter(m => m.equipmentId)
             .map(m => {
-                const eq = allEquipment.find(e => e.barcode === m.equipmentId || e.id === m.equipmentId);
+                const eq = equipmentByBarcode.get(m.equipmentId!) || allEquipment.find(e => e.id === m.equipmentId);
                 return { marker: m, eq };
             })
             .filter((item): item is { marker: EquipmentMarker; eq: EquipmentDefinition } => {
@@ -263,6 +365,9 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     r.date >= today && (r.items || []).some((i: any) => i.equipmentId === item.eq!.id)
                 ) || !!inspectedOverrides[item.marker.equipmentId] || !!inspectedOverrides[item.eq.id];
                 if (isDoneToday) return false;
+
+                // 排除正處於「異常待複檢」的橘燈設備（與首頁「開始檢查」待檢數量一致）
+                if (abnormalEquipmentIds.has(item.eq.id)) return false;
 
                 // 排除「不需檢查 (綠燈)」與「已完成」
                 const freqStatus = getFrequencyStatus(item.eq, lightSettings);
@@ -307,7 +412,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
 
         return route;
-    }, [userLocation, currentMap, allEquipment, reports, inspectedOverrides, lightSettings]);
+    }, [userLocation, currentMap, allEquipment, equipmentByBarcode, abnormalEquipmentIds, reports, inspectedOverrides, lightSettings]);
 
     const nextTarget = inspectionRoute.length > 0 ? inspectionRoute[0] : null;
     const activeTarget = inspectionRoute[routeStepIndex] || nextTarget;
@@ -330,19 +435,20 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
 
         const targetZoom = 2.4;
-        const el = imageContainerRef.current;
-        if (el) {
-            const w = el.clientWidth;
-            const h = el.clientHeight;
-            // 依據目前旋轉角度換算目標點相對於圖面中心的偏移量，精準平移到畫面正中央
-            const rawDx = ((50 - targetX) / 100) * w;
-            const rawDy = ((50 - targetY) / 100) * h;
+        const rawW = baseMapSize?.w || (mapImageBoxRef.current ? mapImageBoxRef.current.clientWidth / zoom : 0);
+        const rawH = baseMapSize?.h || (mapImageBoxRef.current ? mapImageBoxRef.current.clientHeight / zoom : 0);
+        if (rawW > 0 && rawH > 0) {
+            const zoomedW = rawW * targetZoom;
+            const zoomedH = rawH * targetZoom;
+            // 依據放大後圖面實體寬高與旋轉角度換算目標點相對於圖面中心的偏移量，精準平移到畫面正中央
+            const rawDx = ((50 - targetX) / 100) * zoomedW;
+            const rawDy = ((50 - targetY) / 100) * zoomedH;
             const rad = (rotation * Math.PI) / 180;
             const rotDx = rawDx * Math.cos(rad) - rawDy * Math.sin(rad);
             const rotDy = rawDx * Math.sin(rad) + rawDy * Math.cos(rad);
-            setPosition({ x: rotDx * targetZoom, y: rotDy * targetZoom });
+            setPosition({ x: rotDx, y: rotDy });
         } else {
-            setPosition({ x: (50 - targetX) * 8, y: (50 - targetY) * 8 });
+            setPosition({ x: (50 - targetX) * 6, y: (50 - targetY) * 6 });
         }
         setZoom(targetZoom);
         setFocusedMarkerKey(key);
@@ -428,31 +534,16 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
 
         // 3. 正常需檢查 / 可檢查
         setForcedDueDate(null);
+        setIsFreeScanMode(false);
         setSelectedMarker(marker);
         setIsScanningBarcode(true);
     };
 
-    const handleBarcodeValidated = async (barcode: string) => {
-        setIsScanningBarcode(false);
-
-        // Find equipment by barcode
-        const equipment = allEquipment.find(e => e.barcode === barcode);
-        if (!equipment) {
-            showAlert(`找不到設備編號 ${barcode}`);
-            setSelectedMarker(null);
-            return;
-        }
-
-        // 掃描條碼成功，立即校準歸零當前導航位置到該設備
-        const targetMarker = selectedMarker || currentMap?.markers.find(m => m.equipmentId === equipment.barcode || m.equipmentId === equipment.id);
-        if (targetMarker) {
-            snapToCheckpoint(targetMarker, equipment);
-        }
-
-        // Load check items
+    const openEquipmentChecklist = (equipment: EquipmentDefinition, targetMarker: EquipmentMarker) => {
+        setSelectedMarker(targetMarker);
+        snapToCheckpoint(targetMarker, equipment);
         setCurrentEquipment(equipment);
 
-        // Initialize check results
         const initialResults: Record<string, any> = {};
         equipment.checkItems.forEach(item => {
             if (item.inputType === 'boolean') {
@@ -467,26 +558,166 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         setAbnormalPhotoUrl(null);
     };
 
+    const handleBarcodeValidated = async (barcode: string) => {
+        const cleanCode = barcode.trim().toUpperCase();
+        const wasFreeScan = isFreeScanMode;
+        setIsScanningBarcode(false);
+        setIsFreeScanMode(false);
+
+        // Find equipment by barcode (case-insensitive)
+        const equipment = allEquipment.find(e => e.barcode?.toUpperCase() === cleanCode);
+        if (!equipment) {
+            showAlert(`找不到設備編號「${barcode}」`);
+            setSelectedMarker(null);
+            return;
+        }
+
+        // 定位點位：優先查當前平面圖，若是「自由掃碼點檢」且點位在別張平面圖，自動切換過去
+        let activeMapRef = currentMap;
+        let targetMarker = (!wasFreeScan ? selectedMarker : null)
+            || currentMap?.markers.find(m => m.equipmentId?.toUpperCase() === cleanCode || m.equipmentId === equipment.id)
+            || null;
+
+        if (!targetMarker && wasFreeScan) {
+            const matchedMap = maps.find(mp =>
+                mp.id !== currentMap?.id &&
+                (mp.markers || []).some(m => m.equipmentId?.toUpperCase() === cleanCode || m.equipmentId === equipment.id)
+            );
+            if (matchedMap) {
+                activeMapRef = matchedMap;
+                setCurrentMap(matchedMap);
+                setRotation(matchedMap.rotation || 0);
+                targetMarker = matchedMap.markers.find(m => m.equipmentId?.toUpperCase() === cleanCode || m.equipmentId === equipment.id) || null;
+                showToast(`📍 已自動切換至「${matchedMap.name}」`);
+            }
+        }
+
+        const resolvedMarker: EquipmentMarker = targetMarker || {
+            id: `virtual_${equipment.id}`,
+            equipmentId: equipment.barcode,
+            x: userLocation?.x ?? 50,
+            y: userLocation?.y ?? 50
+        };
+
+        if (targetMarker) {
+            snapToCheckpoint(targetMarker, equipment);
+            if (wasFreeScan) {
+                focusMarker(targetMarker.x, targetMarker.y, targetMarker.id);
+            }
+        }
+
+        // 若是自由掃碼模式，掃完直接補齊「今日已檢 / 未到期綠燈」防呆判斷，通過即直接開啟表單免二次掃碼
+        if (wasFreeScan) {
+            const overrideTime = inspectedOverrides[resolvedMarker.equipmentId] || inspectedOverrides[equipment.id];
+            const isOverridden = overrideTime && (Date.now() - overrideTime < 24 * 60 * 60 * 1000);
+            const freqStatus = getFrequencyStatus(equipment, lightSettings);
+            const today = new Date().setHours(0, 0, 0, 0);
+            const targetBuildingName = equipment.buildingName || activeMapRef?.name;
+            const todayReport = reports.find(r => r.buildingName === targetBuildingName && r.date >= today);
+            const inspectionItem = (todayReport?.items || []).find((i: any) => i.equipmentId === equipment.id);
+
+            if (isOverridden || freqStatus === 'COMPLETED' || inspectionItem) {
+                const timeStr = inspectionItem?.timestamp
+                    ? new Date(inspectionItem.timestamp).toLocaleString()
+                    : overrideTime
+                        ? new Date(overrideTime).toLocaleString()
+                        : (equipment.lastInspectedDate ? new Date(equipment.lastInspectedDate).toLocaleString() : '已完成');
+
+                if (isAdmin) {
+                    setAlertConfig({
+                        isOpen: true,
+                        title: '修改今日檢查紀錄',
+                        message: `設備「${equipment.name} (${equipment.barcode})」今日已完成檢查\n\n檢查時間: ${timeStr}\n\n您具有【管理員權限】，可重新開啟填寫表單並覆蓋修正今日紀錄。`,
+                        type: 'confirm',
+                        confirmText: '✏️ 重新填寫並覆蓋',
+                        cancelText: '取消',
+                        onConfirm: () => {
+                            setAlertConfig(prev => ({ ...prev, isOpen: false }));
+                            setForcedDueDate(inspectionItem?.forcedFromDueDate || null);
+                            openEquipmentChecklist(equipment, resolvedMarker);
+                        },
+                        onCancel: () => setAlertConfig(prev => ({ ...prev, isOpen: false }))
+                    });
+                    return;
+                }
+
+                showAlert(
+                    `設備「${equipment.name} (${equipment.barcode})」今日已完成檢查\n\n檢查時間: ${timeStr}\n\n今日巡檢已建檔完成，不需重複檢查。`,
+                    '無法檢查'
+                );
+                return;
+            }
+
+            if (freqStatus === 'UNNECESSARY') {
+                const dueDate = getNextInspectionDate(equipment);
+                setAlertConfig({
+                    isOpen: true,
+                    title: '不需檢查',
+                    message: `設備「${equipment.name} (${equipment.barcode})」目前不需要檢查\n\n下次檢查日期: ${new Date(dueDate).toLocaleDateString()}\n\n⚠️ 強制檢查後，下次到期日將從今天重新起算。`,
+                    type: 'alert',
+                    secondaryText: '⚡ 強制檢查此設備',
+                    onSecondary: () => {
+                        setAlertConfig(prev => ({ ...prev, isOpen: false }));
+                        setForcedDueDate(dueDate);
+                        openEquipmentChecklist(equipment, resolvedMarker);
+                    },
+                    onConfirm: () => setAlertConfig(prev => ({ ...prev, isOpen: false }))
+                });
+                return;
+            }
+
+            setForcedDueDate(null);
+        }
+
+        openEquipmentChecklist(equipment, resolvedMarker);
+    };
+
     const handleCheckItemChange = (itemId: string, value: any) => {
         setCheckResults(prev => ({ ...prev, [itemId]: value }));
     };
 
-    // --- Drag & Pan Handlers ---
+    // --- Drag, Pan & Multi-Touch Pinch-to-Zoom Handlers ---
     const handlePointerDown = (e: React.PointerEvent) => {
-        // Only start drag if dragging on the container or image, not markers
-        // (Markers stop propagation in their own click handler if needs be, but pointer events usually bubble)
-        if ((e.target as HTMLElement).tagName.toLowerCase() === 'button') return;
+        if ((e.target as HTMLElement).closest('button')) return;
 
-        setIsDragging(true);
-        dragStartRef.current = {
-            x: e.clientX - position.x,
-            y: e.clientY - position.y
-        };
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try {
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        } catch {
+            // ignore
+        }
+
+        if (activePointersRef.current.size === 2) {
+            const pts = Array.from(activePointersRef.current.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            pinchStartRef.current = { dist: Math.max(dist, 10), zoom };
+            setIsDragging(false);
+            return;
+        }
+
+        if (activePointersRef.current.size === 1) {
+            setIsDragging(true);
+            dragStartRef.current = {
+                x: e.clientX - position.x,
+                y: e.clientY - position.y
+            };
+        }
     };
 
     const handlePointerMove = (e: React.PointerEvent) => {
-        if (!isDragging) return;
+        if (activePointersRef.current.has(e.pointerId)) {
+            activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+
+        if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+            const pts = Array.from(activePointersRef.current.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            const nextZoom = Math.min(4, Math.max(0.5, Number((pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)).toFixed(2))));
+            setZoom(nextZoom);
+            return;
+        }
+
+        if (!isDragging || activePointersRef.current.size > 1) return;
         setPosition({
             x: e.clientX - dragStartRef.current.x,
             y: e.clientY - dragStartRef.current.y
@@ -494,15 +725,33 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     };
 
     const handlePointerUp = (e: React.PointerEvent) => {
-        if (!isDragging) return;
-        setIsDragging(false);
-        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+        activePointersRef.current.delete(e.pointerId);
+        if (activePointersRef.current.size < 2) {
+            pinchStartRef.current = null;
+        }
+        if (activePointersRef.current.size === 0) {
+            setIsDragging(false);
+        } else if (activePointersRef.current.size === 1) {
+            const [remaining] = Array.from(activePointersRef.current.values());
+            dragStartRef.current = {
+                x: remaining.x - position.x,
+                y: remaining.y - position.y
+            };
+            setIsDragging(true);
+        }
+        try {
+            (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+        } catch {
+            // ignore
+        }
     };
 
     const handleResetView = () => {
         setZoom(1);
         setPosition({ x: 0, y: 0 });
-        setRotation(0);
+        setRotation(currentMap?.rotation || 0);
+        setFocusedMarkerKey(null);
+        preFocusViewRef.current = null;
     };
 
 
@@ -796,7 +1045,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             ));
 
             // Background refresh from cache-backed storage without blocking UI toast/close
-            StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId)
+            StorageService.getTodayReports(user.uid, user.currentOrganizationId)
                 .then(setReports)
                 .catch(console.error);
 
@@ -821,32 +1070,6 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             }, 100);
         }
     };
-
-    // O(1) 設備索引與最新異常狀態快取，避免平移/縮放/拖曳導引卡時每幀重跑 O(M × R) 篩選與 console.log
-    const equipmentByBarcode = useMemo(() => {
-        const map = new Map<string, EquipmentDefinition>();
-        allEquipment.forEach(e => {
-            if (e.barcode) map.set(e.barcode, e);
-        });
-        return map;
-    }, [allEquipment]);
-
-    const abnormalEquipmentIds = useMemo(() => {
-        const seen = new Set<string>();
-        const abnormal = new Set<string>();
-        const sorted = [...reports].sort((a, b) => b.date - a.date);
-        for (const r of sorted) {
-            if (!r.items) continue;
-            for (const item of r.items) {
-                if (!item.equipmentId || seen.has(item.equipmentId)) continue;
-                seen.add(item.equipmentId);
-                if (item.status === InspectionStatus.Abnormal) {
-                    abnormal.add(item.equipmentId);
-                }
-            }
-        }
-        return abnormal;
-    }, [reports]);
 
     const getMarkerColor = (marker: EquipmentMarker): string => {
         if (!marker.equipmentId) return 'bg-slate-400';
@@ -975,31 +1198,60 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-6xl mx-auto">
-                            {maps.map(map => (
-                                <button
-                                    key={map.id}
-                                    onClick={() => handleMapSelect(map)}
-                                    className="group relative bg-white rounded-lg border border-slate-300/90 overflow-hidden hover:border-blue-500 hover:shadow-md transition-all active:scale-[0.99] text-left"
-                                >
-                                    <div className="absolute inset-y-0 left-0 w-1.5 bg-blue-600 z-10" />
-                                    <div className="aspect-video bg-slate-100 relative border-b border-slate-200">
-                                        <img
-                                            src={map.imageUrl}
-                                            alt={map.name}
-                                            className="w-full h-full object-contain"
-                                        />
-                                        <div className="absolute top-2 right-2 bg-slate-900/90 text-white px-2 py-0.5 rounded text-[11px] font-bold font-mono tabular-nums border border-slate-700">
-                                            {map.markers.length}{t('markersCountSuffix')}
+                            {maps.map(map => {
+                                const st = mapStatsById[map.id] || { pending: 0, abnormal: 0, canInspect: 0, done: 0 };
+                                return (
+                                    <button
+                                        key={map.id}
+                                        onClick={() => handleMapSelect(map)}
+                                        className="group relative bg-white rounded-lg border border-slate-300/90 overflow-hidden hover:border-blue-500 hover:shadow-md transition-all active:scale-[0.99] text-left"
+                                    >
+                                        <div className={`absolute inset-y-0 left-0 w-1.5 z-10 ${st.pending > 0 ? 'bg-red-500' : st.abnormal > 0 ? 'bg-orange-500' : st.canInspect > 0 ? 'bg-amber-400' : 'bg-emerald-500'}`} />
+                                        <div className="aspect-video bg-slate-100 relative border-b border-slate-200">
+                                            <img
+                                                src={map.imageUrl}
+                                                alt={map.name}
+                                                className="w-full h-full object-contain"
+                                            />
+                                            <div className="absolute top-2 right-2 bg-slate-900/90 text-white px-2 py-0.5 rounded text-[11px] font-bold font-mono tabular-nums border border-slate-700">
+                                                {map.markers.length}{t('markersCountSuffix')}
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div className="p-4 pl-5">
-                                        <h3 className="font-extrabold text-slate-900 tracking-tight group-hover:text-blue-700 transition-colors">{map.name}</h3>
-                                        <p className="text-xs font-semibold text-slate-600 mt-1 tabular-nums">
-                                            {t('updated')}: {new Date(map.updatedAt).toLocaleDateString()}
-                                        </p>
-                                    </div>
-                                </button>
-                            ))}
+                                        <div className="p-3.5 pl-5 space-y-2">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <h3 className="font-extrabold text-slate-900 tracking-tight group-hover:text-blue-700 transition-colors truncate">{map.name}</h3>
+                                                <span className="text-[11px] font-semibold text-slate-400 shrink-0 tabular-nums">
+                                                    {new Date(map.updatedAt).toLocaleDateString()}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center flex-wrap gap-1.5 text-[11px] font-extrabold tabular-nums">
+                                                {st.pending > 0 && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                                        待檢 {st.pending}
+                                                    </span>
+                                                )}
+                                                {st.abnormal > 0 && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                                                        異常 {st.abnormal}
+                                                    </span>
+                                                )}
+                                                {st.canInspect > 0 && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                                        可檢 {st.canInspect}
+                                                    </span>
+                                                )}
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                                    正常 {st.done}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </button>
+                                );
+                            })}
                         </div>
                     )}
                 </div>
@@ -1007,17 +1259,42 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         );
     }
 
+    const currentMapStats = currentMap ? (mapStatsById[currentMap.id] || { pending: 0, abnormal: 0, canInspect: 0, done: 0 }) : { pending: 0, abnormal: 0, canInspect: 0, done: 0 };
+
     // Inspection View
     return (
         <div className="fixed inset-0 bg-slate-900 z-50 flex flex-col">
             {/* Header */}
-            <div className="bg-white border-b p-4 flex items-center justify-between z-10 relative shadow-sm">
-                <button onClick={() => setViewMode('SELECT')} className="p-2 hover:bg-slate-100 rounded-full transition-colors font-bold text-slate-600 flex items-center gap-2">
-                    <ArrowLeft className="w-6 h-6" />
-                    <span className="text-sm">{t('backToList')}</span>
+            <div className="bg-white border-b px-3 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-2 z-20 relative shadow-sm shrink-0">
+                <button onClick={() => setViewMode('SELECT')} className="px-2.5 py-1.5 hover:bg-slate-100 rounded-full transition-colors font-bold text-slate-600 flex items-center gap-1.5 shrink-0 cursor-pointer">
+                    <ArrowLeft className="w-5 h-5" />
+                    <span className="text-xs sm:text-sm">{t('backToList')}</span>
                 </button>
-                <h2 className="text-lg font-bold truncate max-w-[200px] text-slate-900">{currentMap?.name}</h2>
-                <div className="w-10"></div> {/* Spacer for center alignment balance */}
+                <h2 className="text-base sm:text-lg font-extrabold truncate max-w-[160px] sm:max-w-[280px] text-slate-900">{currentMap?.name}</h2>
+                <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] font-extrabold tabular-nums shrink-0">
+                    {currentMapStats.pending > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200" title="待檢查（紅燈）">
+                            <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                            <span className="hidden sm:inline">待檢</span> {currentMapStats.pending}
+                        </span>
+                    )}
+                    {currentMapStats.abnormal > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200" title="異常待複檢（橘燈）">
+                            <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                            <span className="hidden sm:inline">異常</span> {currentMapStats.abnormal}
+                        </span>
+                    )}
+                    {currentMapStats.canInspect > 0 && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200" title="可提前檢查（黃燈）">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            <span className="hidden sm:inline">可檢</span> {currentMapStats.canInspect}
+                        </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" title="已完成 / 不需檢查（綠燈）">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        <span className="hidden sm:inline">正常</span> {currentMapStats.done}
+                    </span>
+                </div>
             </div>
 
             <CustomAlertModal
@@ -1033,65 +1310,92 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                 onCancel={alertConfig.onCancel || (() => setAlertConfig(prev => ({ ...prev, isOpen: false })))}
             />
 
-            {/* Map Container */}
-            <div className="flex-1 overflow-hidden relative bg-slate-800 touch-none cursor-move select-none">
+            {/* Map Container（導引卡與工具列皆置於深色畫布區內，不再壓住上方白色標題列） */}
+            <div
+                ref={mapViewportRef}
+                className="flex-1 overflow-hidden relative bg-slate-800 touch-none cursor-move select-none"
+            >
                 <div
                     ref={imageContainerRef}
-                    className="absolute inset-0 flex items-center justify-center transform-gpu will-change-transform"
+                    className="absolute inset-0 flex items-center justify-center"
                     onPointerDown={handlePointerDown}
                     onPointerMove={handlePointerMove}
                     onPointerUp={handlePointerUp}
-                    onPointerLeave={handlePointerUp} // Stop dragging if cursor leaves
+                    onPointerCancel={handlePointerUp}
+                    onPointerLeave={handlePointerUp}
                     style={{
-                        transform: `translate(${position.x}px, ${position.y}px) scale(${zoom}) rotate(${rotation}deg)`,
-                        transition: isDragging ? 'none' : 'transform 0.1s ease-out'
+                        transform: `translate(${position.x}px, ${position.y}px) rotate(${rotation}deg)`,
+                        transition: isDragging ? 'none' : 'transform 0.12s ease-out',
                     }}
                 >
                     {currentMap && (
-                        <div className="relative shadow-2xl inline-block pointer-events-none">
+                        <div
+                            ref={mapImageBoxRef}
+                            className="relative shadow-2xl inline-block shrink-0 pointer-events-none"
+                            style={
+                                baseMapSize
+                                    ? {
+                                          width: `${Math.round(baseMapSize.w * zoom)}px`,
+                                          height: `${Math.round(baseMapSize.h * zoom)}px`,
+                                      }
+                                    : undefined
+                            }
+                        >
                             {/* Re-enable pointer events for markers so they can be clicked */}
                             <img
                                 src={currentMap.imageUrl}
                                 alt={currentMap.name}
-                                className="max-w-[95vw] max-h-[80vh] w-auto h-auto object-contain pointer-events-auto"
+                                onLoad={(e) => {
+                                    const el = e.currentTarget;
+                                    setImgNaturalSize({
+                                        w: el.naturalWidth || el.width || 1200,
+                                        h: el.naturalHeight || el.height || 850,
+                                    });
+                                }}
+                                className={
+                                    baseMapSize
+                                        ? 'w-full h-full object-contain pointer-events-auto block'
+                                        : 'max-w-[94vw] max-h-[86vh] w-auto h-auto object-contain pointer-events-auto block'
+                                }
                                 draggable={false}
                                 onDragStart={(e) => e.preventDefault()}
                             />
 
-                            {/* Markers */}
+                            {/* Markers（1:1 原生解析度渲染，零 CSS scale 模糊） */}
                             {currentMap.markers.map(marker => {
-                                // 所有標註點均可點擊（由 handleMarkerClick 統一處理未到期強制檢查、已完成提醒或一般檢查）
-                                const equipment = allEquipment.find(e => e.barcode === marker.equipmentId || e.id === marker.equipmentId);
                                 const isInteractable = !!marker.equipmentId;
                                 const isNextTarget = isNavActive && activeTarget?.marker.id === marker.id;
                                 const isCurrentPos = isNavActive && !!userLocation && (userLocation.markerId === marker.id || (Math.abs(userLocation.x - marker.x) < 0.01 && Math.abs(userLocation.y - marker.y) < 0.01));
                                 const pos = getPos(marker);
+                                const dotColorClass = getMarkerColor(marker);
+                                const isGreenDone = dotColorClass === 'bg-emerald-500';
+                                const shouldDim = dimCompletedMarkers && isGreenDone && !isNextTarget && !isCurrentPos;
+                                const isZoomedIn = zoom >= 1.35;
 
                                 return (
                                     <button
                                         key={`${marker.id}-${renderKey}`}
                                         onClick={() => handleMarkerClick(marker)}
                                         disabled={!isInteractable}
-                                        // Compact high-contrast pill: status dot + dark slate text on crisp white pill
-                                        className={`absolute z-20 h-3.5 sm:h-4 md:h-[18px] px-1 sm:px-1.5 rounded-full flex items-center justify-center gap-0.5 sm:gap-1 bg-white/95 text-slate-900 font-extrabold text-[5.5px] sm:text-[6.5px] md:text-[7.5px] leading-none tracking-tight whitespace-nowrap border-[1.5px] border-slate-700/80 shadow-sm transition-transform pointer-events-auto 
-                                            ${isInteractable ? 'hover:scale-125 hover:z-50 cursor-pointer' : 'cursor-default opacity-80'}
+                                        className={`absolute z-20 rounded-full flex items-center justify-center bg-white text-slate-900 font-black leading-none tracking-tight whitespace-nowrap border-2 border-slate-700/90 shadow-md transition-opacity pointer-events-auto
+                                            ${isZoomedIn ? 'h-6 px-2.5 gap-1.5 text-xs' : 'h-[19px] px-1.5 gap-1 text-[10px]'}
+                                            ${isInteractable ? 'hover:ring-2 hover:ring-blue-500 hover:opacity-100 hover:z-50 cursor-pointer' : 'cursor-default opacity-80'}
+                                            ${shouldDim ? 'opacity-25' : ''}
                                         `}
                                         style={{
                                             left: `${pos.x}%`,
                                             top: `${pos.y}%`,
-                                            // CRITICAL: Inverse Scale Logic (1 / zoom)
-                                            // This cancels out the parent's zoom scale, keeping marker constant physics size
-                                            transform: `translate(-50%, -50%) scale(${1 / zoom}) rotate(${-rotation}deg)`,
+                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
                                         }}
                                     >
                                         {isCurrentPos && (
-                                            <span className="pointer-events-none absolute -inset-1 rounded-full border-2 border-red-600 shadow-[0_0_8px_rgba(220,38,38,0.85)] animate-pulse" />
+                                            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-red-600 shadow-[0_0_8px_rgba(220,38,38,0.85)] animate-pulse" />
                                         )}
                                         {isNextTarget && (
-                                            <span className="pointer-events-none absolute -inset-1 rounded-full border-2 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.95)] animate-pulse" />
+                                            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.95)] animate-pulse" />
                                         )}
                                         <span
-                                            className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${getMarkerColor(marker)}`}
+                                            className={`${isZoomedIn ? 'w-2.5 h-2.5' : 'w-2 h-2'} rounded-full shrink-0 ${dotColorClass}`}
                                             style={getMarkerStyle(marker)}
                                         />
                                         <span>{marker.equipmentId}</span>
@@ -1109,8 +1413,8 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                             viewBox="0 0 10 10"
                                             refX="7.5"
                                             refY="5"
-                                            markerWidth="4.2"
-                                            markerHeight="4.2"
+                                            markerWidth="4.5"
+                                            markerHeight="4.5"
                                             orient="auto-start-reverse"
                                         >
                                             <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb" />
@@ -1120,16 +1424,16 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                             viewBox="0 0 10 10"
                                             refX="7.5"
                                             refY="5"
-                                            markerWidth="3.8"
-                                            markerHeight="3.8"
+                                            markerWidth="4"
+                                            markerHeight="4"
                                             orient="auto-start-reverse"
                                         >
                                             <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0284c7" fillOpacity="0.9" />
                                         </marker>
                                     </defs>
 
-                                    {/* 1. 從「現在所在」➔「推薦下一個目標」(唯一定向引導線 + 箭頭，依 zoom 等比保持固定螢幕粗細) */}
-                                    {activeTarget && (() => {
+                                    {/* 1. 從「現在所在」➔「推薦下一個目標」(若推薦目標即腳下原地待檢，不畫零長度線段) */}
+                                    {activeTarget && activeTarget.marker.id !== userLocation.markerId && (() => {
                                         const uPos = (userLocation.markerId && markerDisplayPos[userLocation.markerId]) || userLocation;
                                         const tPos = getPos(activeTarget.marker);
                                         return (
@@ -1139,8 +1443,8 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 x2={`${tPos.x}%`}
                                                 y2={`${tPos.y}%`}
                                                 stroke="#2563eb"
-                                                strokeWidth={2.2 / zoom}
-                                                strokeDasharray={`${5 / zoom} ${3.5 / zoom}`}
+                                                strokeWidth={2.4}
+                                                strokeDasharray="6 4"
                                                 strokeLinecap="round"
                                                 markerEnd="url(#route-arrow-primary)"
                                                 className="drop-shadow-[0_0_2px_rgba(255,255,255,0.95)]"
@@ -1161,8 +1465,8 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 x2={`${currPos.x}%`}
                                                 y2={`${currPos.y}%`}
                                                 stroke="#0284c7"
-                                                strokeWidth={1.6 / zoom}
-                                                strokeDasharray={`${4 / zoom} ${3 / zoom}`}
+                                                strokeWidth={1.8}
+                                                strokeDasharray="5 3.5"
                                                 strokeOpacity="0.85"
                                                 strokeLinecap="round"
                                                 markerEnd="url(#route-arrow-secondary)"
@@ -1173,7 +1477,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 </svg>
                             )}
 
-                            {/* 站點順序編號徽章：全路徑開啟時顯示全部；平時僅在「推薦下一個」頭頂標示「下一個」 */}
+                            {/* 站點順序編號徽章：全路徑開啟時顯示全部；平時僅在推薦目標頭頂標示 */}
                             {isNavActive && (
                                 showFullRoute ? (
                                     inspectionRoute.map((item) => {
@@ -1181,17 +1485,17 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                         return (
                                             <div
                                                 key={`route-badge-${item.marker.id}`}
-                                                className="absolute pointer-events-none z-30 transition-all duration-300"
+                                                className="absolute pointer-events-none z-30"
                                                 style={{
                                                     left: `${rPos.x}%`,
                                                     top: `${rPos.y}%`,
-                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) scale(${1 / zoom}) translateY(-22px)`
+                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-25px)`
                                                 }}
                                             >
-                                                <div className={`px-1.5 py-0.5 rounded-full text-[10px] font-black flex items-center justify-center shadow-md border ${
+                                                <div className={`px-2 py-0.5 rounded-full text-[11px] font-black flex items-center justify-center shadow-md border ${
                                                     activeTarget?.marker.id === item.marker.id
-                                                        ? 'bg-blue-600 text-white border-white ring-2 ring-blue-400 scale-110'
-                                                        : 'bg-slate-900/90 text-amber-300 border-slate-700'
+                                                        ? 'bg-blue-600 text-white border-white ring-2 ring-blue-400 scale-105'
+                                                        : 'bg-slate-900/95 text-amber-300 border-slate-700'
                                                 }`}>
                                                     <span>第{item.step}站</span>
                                                 </div>
@@ -1201,22 +1505,20 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 ) : (
                                     activeTarget && (() => {
                                         const tPos = getPos(activeTarget.marker);
+                                        const isAtCurrentSpot = activeTarget.marker.id === userLocation?.markerId;
                                         return (
                                             <div
                                                 key={`route-badge-next-${activeTarget.marker.id}`}
-                                                className="absolute pointer-events-none z-30 transition-all duration-300"
+                                                className="absolute pointer-events-none z-30"
                                                 style={{
                                                     left: `${tPos.x}%`,
                                                     top: `${tPos.y}%`,
-                                                    // 靠近設備正上方，先抵銷圖面旋轉再垂直位移，確保任何旋轉角度都在正上方
-                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) scale(${1 / zoom}) translateY(-22px)`
+                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-25px)`
                                                 }}
                                             >
-                                                {/* 黑底黃字、無外框、極致清晰 */}
-                                                <div className="px-2 py-0.5 rounded-full text-[10px] font-black flex items-center justify-center shadow-md bg-black text-amber-300 whitespace-nowrap">
-                                                    <span>下一站</span>
+                                                <div className="px-2 py-0.5 rounded-full text-[11px] font-black flex items-center justify-center shadow-md bg-black text-amber-300 whitespace-nowrap">
+                                                    <span>{isAtCurrentSpot ? '當前待檢' : '下一站'}</span>
                                                 </div>
-                                                {/* 黑色小倒三角指針 */}
                                                 <div className="w-0 h-0 mx-auto border-x-4 border-x-transparent border-t-4 border-t-black" />
                                             </div>
                                         );
@@ -1224,21 +1526,20 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 )
                             )}
 
-                            {/* 當前目標設備外圍呼吸光環 */}
                             {/* 當前巡檢位置「目前所在」膠囊指標 */}
                             {isNavActive && userLocation && (() => {
                                 const uPos = (userLocation.markerId && markerDisplayPos[userLocation.markerId]) || userLocation;
                                 return (
                                     <div
-                                        className="absolute pointer-events-none z-30 transition-all duration-300"
+                                        className="absolute pointer-events-none z-30"
                                         style={{
                                             left: `${uPos.x}%`,
                                             top: `${uPos.y}%`,
-                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg) scale(${1 / zoom}) translateY(22px)`
+                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(25px)`
                                         }}
                                     >
                                         <div className="w-0 h-0 mx-auto border-x-4 border-x-transparent border-b-4 border-b-red-600" />
-                                        <div className="px-2 py-0.5 rounded-full text-[10px] font-black flex items-center justify-center shadow-md bg-red-600 text-white border border-white/80 whitespace-nowrap">
+                                        <div className="px-2 py-0.5 rounded-full text-[11px] font-black flex items-center justify-center shadow-md bg-red-600 text-white border border-white/80 whitespace-nowrap">
                                             <span>目前所在</span>
                                         </div>
                                     </div>
@@ -1247,240 +1548,279 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         </div>
                     )}
                 </div>
-            </div>
 
-            {/* 巡檢導引資訊卡 (HUD) */}
-            {isNavActive && userLocation && (
-                isHudCollapsed ? (
-                    /* 收合狀態：極精簡頂部膠囊，支援拖曳移動位置 */
-                    <div
-                        onPointerDown={(e) => handleHudPointerDown(e, true)}
-                        onPointerMove={handleHudPointerMove}
-                        onPointerUp={(e) => handleHudPointerUp(e, () => setIsHudCollapsed(false))}
-                        style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
-                        title="拖曳可移動位置；點擊可展開"
-                        className="absolute top-2 right-2 sm:top-3 sm:right-4 z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-xl py-1.5 px-2.5 shadow-xl border border-slate-200/90 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none"
-                    >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
-                            <span className="text-xs font-extrabold text-slate-900 truncate max-w-[85px] sm:max-w-[110px]">{userLocation.name}</span>
-                            {activeTarget && (
-                                <>
-                                    <span className="text-slate-400 text-[11px] font-bold shrink-0">➔</span>
-                                    <span className="text-xs font-black text-blue-700 truncate max-w-[95px] sm:max-w-[120px]">{activeTarget.eq.name}</span>
-                                </>
-                            )}
-                        </div>
-                        <span className="text-[11px] text-white font-bold flex items-center gap-0.5 bg-blue-600 px-2 py-0.5 rounded-md shadow-xs shrink-0">
-                            展開 <ChevronDown className="w-3 h-3" />
-                        </span>
-                    </div>
-                ) : (
-                    /* 展開狀態：精巧高對比純白卡片，不遮擋平面圖，頂部列可拖曳移動 */
-                    <div
-                        style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
-                        className="absolute top-2 right-2 sm:top-3 sm:right-4 w-[276px] sm:w-[296px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl p-2.5 shadow-xl border border-slate-200/90 select-none"
-                    >
-                        {/* 頂部標題列（按住可拖曳移動位置，雙擊歸位） */}
+                {/* 巡檢導引資訊卡 (HUD) — 錨定於深色畫布右上角，永不覆蓋頂部白色標題列 */}
+                {isNavActive && userLocation && (
+                    isHudCollapsed ? (
                         <div
-                            onPointerDown={(e) => handleHudPointerDown(e)}
+                            data-hud-overlay
+                            onPointerDown={(e) => handleHudPointerDown(e, true)}
                             onPointerMove={handleHudPointerMove}
-                            onPointerUp={(e) => handleHudPointerUp(e)}
-                            onDoubleClick={() => setHudOffset({ x: 0, y: 0 })}
-                            title="按住拖曳可移動導引視窗（雙擊歸回右上角）"
-                            className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-200/90 mb-2 cursor-grab active:cursor-grabbing touch-none"
+                            onPointerUp={(e) => handleHudPointerUp(e, () => setIsHudCollapsed(false))}
+                            style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
+                            title="拖曳可移動位置；點擊可展開"
+                            className="absolute top-3 right-3 sm:top-4 sm:right-4 z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-xl py-1.5 px-2.5 shadow-xl border border-slate-200/90 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none"
                         >
                             <div className="flex items-center gap-1.5 min-w-0">
-                                <div className="p-1 rounded-md bg-blue-600 text-white shrink-0 shadow-xs">
-                                    <Crosshair className="w-3.5 h-3.5" />
-                                </div>
-                                <span className="font-black text-xs sm:text-[13px] text-slate-900 tracking-tight shrink-0">巡檢路徑導引</span>
-                                {inspectionRoute.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowFullRoute(prev => !prev)}
-                                        className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border transition-all flex items-center gap-0.5 cursor-pointer shrink-0 ${
-                                            showFullRoute
-                                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
-                                        }`}
-                                        title="開關圖面上的完整待檢巡檢路徑"
-                                    >
-                                        <MapPin className={`w-2.5 h-2.5 ${showFullRoute ? 'text-white' : 'text-slate-500'}`} />
-                                        <span>{showFullRoute ? '全路徑:開' : '全路徑:關'}</span>
-                                    </button>
+                                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                                <span className="text-xs font-extrabold text-slate-900 truncate max-w-[85px] sm:max-w-[110px]">{userLocation.name}</span>
+                                {activeTarget && activeTarget.marker.id !== userLocation.markerId && (
+                                    <>
+                                        <span className="text-slate-400 text-[11px] font-bold shrink-0">➔</span>
+                                        <span className="text-xs font-black text-blue-700 truncate max-w-[95px] sm:max-w-[120px]">{activeTarget.eq.name}</span>
+                                    </>
                                 )}
                             </div>
-                            <div className="flex items-center gap-0.5 shrink-0">
-                                <button
-                                    onClick={() => setIsHudCollapsed(true)}
-                                    className="text-slate-400 hover:text-slate-800 p-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                                    title="收合卡片"
-                                >
-                                    <ChevronUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                    onClick={() => setIsNavActive(false)}
-                                    className="text-slate-400 hover:text-slate-800 p-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
-                                    title="關閉導引卡"
-                                >
-                                    <X className="w-3.5 h-3.5" />
-                                </button>
-                            </div>
+                            <span className="text-[11px] text-white font-bold flex items-center gap-0.5 bg-blue-600 px-2 py-0.5 rounded-md shadow-xs shrink-0">
+                                展開 <ChevronDown className="w-3 h-3" />
+                            </span>
                         </div>
-
-                        {/* 當前所在列 */}
-                        <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200/90 mb-2">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse ring-2 ring-red-200 shrink-0" />
-                                <span className="text-[11px] font-bold text-slate-500 shrink-0">目前所在：</span>
-                                <span className="font-black text-xs text-slate-900 truncate">{userLocation.name}</span>
-                            </div>
-                            {inspectionRoute.length > 0 && (
-                                <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
-                                    剩餘 {inspectionRoute.length} 站
-                                </span>
-                            )}
-                        </div>
-
-                        {/* 下一個目標推薦卡片（緊湊單列排版） */}
-                        {activeTarget ? (
-                            <div className="p-2 bg-blue-50/75 border border-blue-200 rounded-xl space-y-1.5">
-                                {/* 上排：順序標籤 */}
-                                <div className="flex items-center justify-between gap-1.5">
-                                    <span className="text-[11px] font-extrabold text-blue-800">👉 推薦下一站</span>
-                                    <span className="bg-blue-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black tabular-nums">
-                                        第 {activeTarget.step} / {inspectionRoute.length} 站
-                                    </span>
-                                </div>
-
-                                {/* 下排：左縮圖 + 中設備名稱與編號 + 右聚焦按鈕 */}
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                                        {activeTarget.eq.photoUrl ? (
-                                            <div
-                                                onClick={() => setPreviewPhotoUrl(activeTarget.eq.photoUrl!)}
-                                                className="relative group cursor-pointer shrink-0"
-                                                title="點擊放大查看設備實體照片"
-                                            >
-                                                <img
-                                                    src={activeTarget.eq.photoUrl}
-                                                    alt={activeTarget.eq.name}
-                                                    className="w-10 h-10 object-cover rounded-lg border border-white shadow-sm group-hover:scale-105 transition-all"
-                                                />
-                                                <div className="absolute inset-0 bg-slate-900/35 rounded-lg opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                                    <Eye className="w-3.5 h-3.5 text-white" />
-                                                </div>
-                                            </div>
-                                        ) : (
-                                            <div
-                                                className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex flex-col items-center justify-center text-slate-400 shrink-0"
-                                                title="此設備暫無現場照片"
-                                            >
-                                                <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
-                                                <span className="text-[9px] text-slate-500 font-bold leading-none mt-0.5">無圖</span>
-                                            </div>
-                                        )}
-
-                                        <div className="min-w-0 flex-1">
-                                            <div className="font-black text-slate-900 text-xs sm:text-sm leading-tight truncate">
-                                                {activeTarget.eq.name}
-                                            </div>
-                                            <span className="inline-block mt-0.5 text-[10px] font-mono font-extrabold text-white bg-slate-800 px-1.5 py-0.5 rounded">
-                                                {activeTarget.eq.barcode}
-                                            </span>
-                                        </div>
+                    ) : (
+                        <div
+                            data-hud-overlay
+                            style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
+                            className="absolute top-3 right-3 sm:top-4 sm:right-4 w-[272px] sm:w-[292px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl p-2.5 shadow-xl border border-slate-200/90 select-none"
+                        >
+                            {/* 頂部標題列（按住可拖曳移動位置，雙擊歸位） */}
+                            <div
+                                onPointerDown={(e) => handleHudPointerDown(e)}
+                                onPointerMove={handleHudPointerMove}
+                                onPointerUp={(e) => handleHudPointerUp(e)}
+                                onDoubleClick={() => setHudOffset({ x: 0, y: 0 })}
+                                title="按住拖曳可移動導引視窗（雙擊歸回右上角）"
+                                className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-200/90 mb-2 cursor-grab active:cursor-grabbing touch-none"
+                            >
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <div className="p-1 rounded-md bg-blue-600 text-white shrink-0 shadow-xs">
+                                        <Crosshair className="w-3.5 h-3.5" />
                                     </div>
-
+                                    <span className="font-black text-xs sm:text-[13px] text-slate-900 tracking-tight shrink-0">巡檢路徑導引</span>
+                                    {inspectionRoute.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowFullRoute(prev => !prev)}
+                                            className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border transition-all flex items-center gap-0.5 cursor-pointer shrink-0 ${
+                                                showFullRoute
+                                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'
+                                            }`}
+                                            title="開關圖面上的完整待檢巡檢路徑"
+                                        >
+                                            <MapPin className={`w-2.5 h-2.5 ${showFullRoute ? 'text-white' : 'text-slate-500'}`} />
+                                            <span>{showFullRoute ? '全路徑:開' : '全路徑:關'}</span>
+                                        </button>
+                                    )}
+                                </div>
+                                <div className="flex items-center gap-0.5 shrink-0">
                                     <button
-                                        onClick={() => focusMarker(activeTarget.marker.x, activeTarget.marker.y, activeTarget.marker.id)}
-                                        className={`px-2.5 py-1.5 active:scale-95 text-white font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 shadow-sm transition-all cursor-pointer shrink-0 ${
-                                            focusedMarkerKey === activeTarget.marker.id && zoom > 1.8
-                                                ? 'bg-slate-700 hover:bg-slate-800'
-                                                : 'bg-blue-600 hover:bg-blue-700'
-                                        }`}
-                                        title={focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '再次點擊恢復原本大小' : '地圖平移並聚焦此設備'}
+                                        onClick={() => setIsHudCollapsed(true)}
+                                        className="text-slate-400 hover:text-slate-800 p-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                                        title="收合卡片"
                                     >
-                                        <Crosshair className="w-3 h-3 shrink-0" />
-                                        <span>{focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '全圖' : '聚焦'}</span>
+                                        <ChevronUp className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                        onClick={() => setIsNavActive(false)}
+                                        className="text-slate-400 hover:text-slate-800 p-1 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+                                        title="關閉導引卡"
+                                    >
+                                        <X className="w-3.5 h-3.5" />
                                     </button>
                                 </div>
                             </div>
-                        ) : (
-                            <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-extrabold flex items-center gap-1.5 text-xs">
-                                <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                <span>🎉 待檢設備皆已完成！</span>
-                            </div>
-                        )}
-                    </div>
-                )
-            )}
 
-            {/* Floating Controls Toolbar (RWD Optimized) */}
-            <div className="absolute bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 sm:gap-2 bg-white/90 backdrop-blur shadow-2xl rounded-full px-4 py-2 sm:px-4 sm:py-2 border border-slate-200 z-40 max-w-[98vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden">
-                <button
-                    onClick={() => {
-                        setIsNavActive(prev => !prev);
-                        if (!isNavActive && userLocation) {
-                            focusMarker(userLocation.x, userLocation.y);
-                        } else if (!isNavActive && nextTarget) {
-                            focusMarker(nextTarget.marker.x, nextTarget.marker.y);
-                        }
-                    }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all active:scale-90 flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                        isNavActive
-                            ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                    }`}
-                    title="切換巡檢導引卡與路徑顯示"
+                            {/* 當前所在列 */}
+                            <div className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-slate-50 rounded-lg border border-slate-200/90 mb-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse ring-2 ring-red-200 shrink-0" />
+                                    <span className="text-[11px] font-bold text-slate-500 shrink-0">目前所在：</span>
+                                    <span className="font-black text-xs text-slate-900 truncate">{userLocation.name}</span>
+                                </div>
+                                {inspectionRoute.length > 0 && (
+                                    <span className="text-[10px] font-black text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded-full shrink-0 tabular-nums">
+                                        剩餘 {inspectionRoute.length} 站
+                                    </span>
+                                )}
+                            </div>
+
+                            {/* 下一個目標推薦卡片（緊湊清晰，點檢與略過移至底部工具列方便單手操作） */}
+                            {activeTarget ? (
+                                <div className="p-2 bg-blue-50/75 border border-blue-200 rounded-xl space-y-1.5">
+                                    <div className="flex items-center justify-between gap-1.5">
+                                        <span className="text-[11px] font-extrabold text-blue-800">
+                                            {activeTarget.marker.id === userLocation.markerId ? '📍 原地待檢' : '👉 推薦下一站'}
+                                        </span>
+                                        <span className="bg-blue-600 text-white text-[10px] px-2 py-0.5 rounded-full font-black tabular-nums">
+                                            第 {activeTarget.step} / {inspectionRoute.length} 站
+                                        </span>
+                                    </div>
+
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                                            {activeTarget.eq.photoUrl ? (
+                                                <div
+                                                    onClick={() => setPreviewPhotoUrl(activeTarget.eq.photoUrl!)}
+                                                    className="relative group cursor-pointer shrink-0"
+                                                    title="點擊放大查看設備實體照片"
+                                                >
+                                                    <img
+                                                        src={activeTarget.eq.photoUrl}
+                                                        alt={activeTarget.eq.name}
+                                                        className="w-10 h-10 object-cover rounded-lg border border-white shadow-sm group-hover:scale-105 transition-all"
+                                                    />
+                                                    <div className="absolute inset-0 bg-slate-900/35 rounded-lg opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                                        <Eye className="w-3.5 h-3.5 text-white" />
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <div
+                                                    className="w-10 h-10 rounded-lg bg-white border border-slate-200 flex flex-col items-center justify-center text-slate-400 shrink-0"
+                                                    title="此設備暫無現場照片"
+                                                >
+                                                    <ImageIcon className="w-3.5 h-3.5 text-slate-400" />
+                                                    <span className="text-[9px] text-slate-500 font-bold leading-none mt-0.5">無圖</span>
+                                                </div>
+                                            )}
+
+                                            <div className="min-w-0 flex-1">
+                                                <div className="font-black text-slate-900 text-xs sm:text-sm leading-tight truncate">
+                                                    {activeTarget.eq.name}
+                                                </div>
+                                                <span className="inline-block mt-0.5 text-[10px] font-mono font-extrabold text-white bg-slate-800 px-1.5 py-0.5 rounded">
+                                                    {activeTarget.eq.barcode}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <button
+                                            onClick={() => focusMarker(activeTarget.marker.x, activeTarget.marker.y, activeTarget.marker.id)}
+                                            className={`px-2.5 py-1.5 active:scale-95 text-white font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 shadow-sm transition-all cursor-pointer shrink-0 ${
+                                                focusedMarkerKey === activeTarget.marker.id && zoom > 1.8
+                                                    ? 'bg-slate-700 hover:bg-slate-800'
+                                                    : 'bg-blue-600 hover:bg-blue-700'
+                                            }`}
+                                            title={focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '再次點擊恢復原本大小' : '地圖平移並聚焦此設備'}
+                                        >
+                                            <Crosshair className="w-3 h-3 shrink-0" />
+                                            <span>{focusedMarkerKey === activeTarget.marker.id && zoom > 1.8 ? '全圖' : '聚焦'}</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            ) : (
+                                <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 font-extrabold flex items-center gap-1.5 text-xs">
+                                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                    <span>🎉 待檢設備皆已完成！</span>
+                                </div>
+                            )}
+                        </div>
+                    )
+                )}
+
+                {/* Floating Controls Toolbar (RWD Optimized) */}
+                <div
+                    data-hud-overlay
+                    className="absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur shadow-2xl rounded-full px-3 py-1.5 sm:px-4 sm:py-2 border border-slate-200 z-40 max-w-[96vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden cursor-default"
                 >
-                    <Crosshair className="w-3.5 h-3.5" />
-                    <span>導引</span>
-                </button>
-                <div className="w-px h-5 sm:h-4 bg-slate-300 mx-1 shrink-0"></div>
-                <button
-                    onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}
-                    className="p-2 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90"
-                    title={t('zoomOut')}
-                >
-                    <ZoomOut className="w-6 h-6 sm:w-5 sm:h-5" />
-                </button>
-                <div className="w-px h-5 sm:h-4 bg-slate-300 mx-1 shrink-0"></div>
-                <span className="text-sm sm:text-xs font-bold text-slate-500 min-w-[3.5rem] sm:min-w-[3rem] text-center select-none shrink-0">
-                    {Math.round(zoom * 100)}%
-                </span>
-                <div className="w-px h-5 sm:h-4 bg-slate-300 mx-1 shrink-0"></div>
-                <button
-                    onClick={() => setZoom(z => Math.min(4, z + 0.25))}
-                    className="p-2 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90"
-                    title={t('zoomIn')}
-                >
-                    <ZoomIn className="w-6 h-6 sm:w-5 sm:h-5" />
-                </button>
-                <div className="w-px h-5 sm:h-4 bg-slate-300 mx-1 shrink-0"></div>
-                <button
-                    onClick={() => setRotation(r => (r + 90) % 360)}
-                    className="p-2 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90"
-                    title={t('rotate')}
-                >
-                    <RotateCw className="w-6 h-6 sm:w-5 sm:h-5" />
-                </button>
-                <div className="w-px h-5 sm:h-4 bg-slate-300 mx-1 shrink-0"></div>
-                <button
-                    onClick={handleResetView}
-                    className="px-4 py-2 sm:px-3 sm:py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full text-sm sm:text-xs font-bold text-slate-600 transition-colors shrink-0"
-                >
-                    {t('resetView')}
-                </button>
+                    {activeTarget && (
+                        <>
+                            <button
+                                onClick={() => handleMarkerClick(activeTarget.marker)}
+                                className="px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all active:scale-95 flex items-center justify-center shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/25"
+                                title={`直接掃碼驗證並點檢目前推薦目標（${activeTarget.eq.barcode}）`}
+                            >
+                                <span>點檢</span>
+                            </button>
+                            {inspectionRoute.length > 1 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setRouteStepIndex(prev => (prev + 1) % inspectionRoute.length)}
+                                    className="px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 flex items-center gap-1 shrink-0 cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300"
+                                    title="現場若有障礙物阻擋，先略過切換下一站"
+                                >
+                                    <span>略過</span>
+                                    <SkipForward className="w-3.5 h-3.5" />
+                                </button>
+                            )}
+                            <div className="w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
+                        </>
+                    )}
+                    <button
+                        onClick={() => {
+                            setIsNavActive(prev => {
+                                const next = !prev;
+                                if (next) {
+                                    // 重新開啟導引面板時歸回右上角預設位置並展開，但不強制拉動/放大使用者目前觀看的地圖視角
+                                    setIsHudCollapsed(false);
+                                    setHudOffset({ x: 0, y: 0 });
+                                }
+                                return next;
+                            });
+                        }}
+                        className={`px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-90 flex items-center gap-1 shrink-0 cursor-pointer ${
+                            isNavActive
+                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        }`}
+                        title="切換巡檢導引卡與路徑顯示"
+                    >
+                        <Crosshair className="w-3.5 h-3.5" />
+                        <span>導引</span>
+                    </button>
+                    <button
+                        onClick={() => setDimCompletedMarkers(prev => !prev)}
+                        className={`px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-90 flex items-center gap-1 shrink-0 cursor-pointer ${
+                            dimCompletedMarkers
+                                ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        }`}
+                        title="淡化已完成/不需檢的綠燈點位，突顯待檢與異常設備"
+                    >
+                        {dimCompletedMarkers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                        <span>只看需檢</span>
+                    </button>
+                    <div className="w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
+                    <button
+                        onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}
+                        className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                        title={t('zoomOut')}
+                    >
+                        <ZoomOut className="w-5 h-5" />
+                    </button>
+                    <span className="text-xs font-bold text-slate-500 min-w-[2.8rem] text-center select-none shrink-0 tabular-nums">
+                        {Math.round(zoom * 100)}%
+                    </span>
+                    <button
+                        onClick={() => setZoom(z => Math.min(4, z + 0.25))}
+                        className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                        title={t('zoomIn')}
+                    >
+                        <ZoomIn className="w-5 h-5" />
+                    </button>
+                    <div className="w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
+                    <button
+                        onClick={() => setRotation(r => (r + 90) % 360)}
+                        className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                        title={t('rotate')}
+                    >
+                        <RotateCw className="w-5 h-5" />
+                    </button>
+                    <button
+                        onClick={handleResetView}
+                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full text-xs font-bold text-slate-600 transition-colors shrink-0 cursor-pointer"
+                    >
+                        {t('resetView')}
+                    </button>
+                </div>
             </div>
 
             {/* Barcode Input Modal */}
             <BarcodeInputModal
                 isOpen={isScanningBarcode}
-                expectedBarcode={selectedMarker?.equipmentId || ''}
+                expectedBarcode={isFreeScanMode ? '' : (selectedMarker?.equipmentId || '')}
                 onScan={handleBarcodeValidated}
                 onCancel={() => {
                     setIsScanningBarcode(false);
+                    setIsFreeScanMode(false);
                     setSelectedMarker(null);
                 }}
             />

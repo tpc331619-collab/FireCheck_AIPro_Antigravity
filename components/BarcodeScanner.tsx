@@ -7,9 +7,10 @@ interface BarcodeScannerProps {
     onScanSuccess: (decodedText: string) => void;
     onClose: () => void;
     onManualInput?: () => void;
+    expectedBarcode?: string;
 }
 
-const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose, onManualInput }) => {
+const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose, onManualInput, expectedBarcode }) => {
     const { t } = useLanguage();
     const scannerRef = useRef<Html5Qrcode | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -178,8 +179,10 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose,
                 {/* Header */}
                 <div className="p-4 bg-gradient-to-r from-blue-600 to-indigo-600 flex justify-between items-center">
                     <div className="flex items-center gap-2 text-white">
-                        <Camera className="w-5 h-5" />
-                        <h3 className="font-bold text-lg">{t('scanBarcode')}</h3>
+                        <Camera className="w-5 h-5 shrink-0" />
+                        <h3 className="font-bold text-lg">
+                            {expectedBarcode ? t('deviceVerification') : t('scanBarcode')}
+                        </h3>
                     </div>
                     <button
                         onClick={handleClose}
@@ -188,6 +191,21 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose,
                         <X className="w-6 h-6" />
                     </button>
                 </div>
+
+                {/* 醒目置中大字目標編號驗證區 */}
+                {expectedBarcode && (
+                    <div className="px-5 py-4 bg-blue-50/60 border-b border-blue-100 flex flex-col items-center text-center gap-2">
+                        <span className="text-xs sm:text-sm font-extrabold text-slate-800 tracking-wide">
+                            🎯 請核對現場設備條碼（須與下方編號一致）
+                        </span>
+                        <div className="font-mono font-black text-3xl sm:text-4xl tracking-wider text-white bg-blue-600 px-7 py-2.5 rounded-2xl shadow-md select-all">
+                            {expectedBarcode}
+                        </div>
+                        <span className="text-[11px] sm:text-xs font-bold text-slate-500">
+                            編號不符時系統將自動攔截，防止誤檢錯支設備
+                        </span>
+                    </div>
+                )}
 
                 {/* Scanner Area */}
                 <div className="p-0 sm:p-4">
@@ -200,26 +218,11 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ onScanSuccess, onClose,
                         className="hidden"
                     />
                     {error ? (
-                        <div className="m-4 bg-red-50 border border-red-200 rounded-xl p-6 text-center">
-                            <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
-                            <p className="text-red-700 font-medium">{error}</p>
-                            <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => fileInputRef.current?.click()}
-                                    disabled={isDecodingFile}
-                                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-                                >
-                                    <ImagePlus className="w-4 h-4" />
-                                    {isDecodingFile ? '辨識中...' : '上傳 QR / 條碼圖片掃描'}
-                                </button>
-                                <button
-                                    onClick={handleClose}
-                                    className="w-full sm:w-auto px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
-                                >
-                                    {t('close')}
-                                </button>
-                            </div>
+                        <div className="m-4 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center space-y-1">
+                            <p className="text-sm font-bold text-slate-700">📷 未啟用或未偵測到攝影機</p>
+                            <p className="text-xs text-slate-500">
+                                若使用無鏡頭桌機，請直接點選下方「上傳 QR / 條碼圖片」或「改用手動輸入」驗證。
+                            </p>
                         </div>
                     ) : (
                         <>

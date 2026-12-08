@@ -95,7 +95,6 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                 <div className="p-4 bg-gradient-to-r from-purple-600 to-indigo-600 flex justify-between items-center">
                     <div className="text-white">
                         <h3 className="font-bold text-lg">{expectedBarcode ? t('deviceVerification') : t('quickSearch')}</h3>
-                        {expectedBarcode && <p className="text-sm text-purple-100">{t('expectedBarcode')}: <strong>{expectedBarcode}</strong></p>}
                         {!expectedBarcode && <p className="text-sm text-purple-100">{t('scanOrInput')}</p>}
                     </div>
                     <button
@@ -105,6 +104,21 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                         <X className="w-6 h-6" />
                     </button>
                 </div>
+
+                {/* 醒目置中大字目標編號驗證區 */}
+                {expectedBarcode && (
+                    <div className="px-5 py-4 bg-blue-50/60 border-b border-blue-100 flex flex-col items-center text-center gap-2">
+                        <span className="text-xs sm:text-sm font-extrabold text-slate-800 tracking-wide">
+                            🎯 請核對現場設備條碼（須與下方編號一致）
+                        </span>
+                        <div className="font-mono font-black text-3xl sm:text-4xl tracking-wider text-white bg-blue-600 px-7 py-2.5 rounded-2xl shadow-md select-all">
+                            {expectedBarcode}
+                        </div>
+                        <span className="text-[11px] sm:text-xs font-bold text-slate-500">
+                            編號不符時系統將自動攔截，防止誤檢錯支設備
+                        </span>
+                    </div>
+                )}
 
                 {/* Mode Selector */}
                 <div className="p-4 bg-slate-50 border-b border-slate-200">
@@ -213,6 +227,7 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
             {inputMode === 'SCAN' && (
                 <div className="fixed inset-0 z-[110]">
                     <BarcodeScanner
+                        expectedBarcode={expectedBarcode}
                         onScanSuccess={handleScanSuccess}
                         onClose={handleClose}
                         onManualInput={() => setInputMode('MANUAL')}

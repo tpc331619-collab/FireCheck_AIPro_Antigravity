@@ -1855,7 +1855,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     className="hidden sm:flex px-3 py-1.5 bg-white/10 hover:bg-white/20 rounded-lg items-center gap-2 transition-all mr-1"
                                     title={t('switchOrganization')}
                                 >
-                                    <span className="text-sm font-medium inline-block max-w-[100px] truncate">
+                                    <span className="text-sm font-medium inline-block max-w-[140px] sm:max-w-[240px] truncate">
                                         {user.currentOrganizationId ? currentOrgName : t('personalOrganization')}
                                     </span>
                                     <Building className="w-4 h-4" />

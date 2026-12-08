@@ -6,7 +6,7 @@ import StorageManagerModal from './StorageManagerModal';
 import { calculateNextInspectionDate } from '../utils/dateUtils';
 import { getFrequencyStatus } from '../utils/inspectionUtils';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useLightSettings } from '../hooks/useSystemData';
+import { useLightSettings, useAbnormalRecords } from '../hooks/useSystemData';
 
 interface EquipmentMapEditorProps {
     user: UserProfile;
@@ -60,6 +60,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const [isLegendModalOpen, setIsLegendModalOpen] = useState(false);
 
     const { data: lightSettings } = useLightSettings(user);
+    const { data: abnormalRecords = [] } = useAbnormalRecords(user);
 
     const imageContainerRef = useRef<HTMLDivElement>(null);
 
@@ -349,21 +350,14 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     }, [allEquipment]);
 
     const abnormalEquipmentIds = useMemo(() => {
-        const seen = new Set<string>();
         const abnormal = new Set<string>();
-        const sorted = [...reports].sort((a, b) => b.date - a.date);
-        for (const r of sorted) {
-            if (!r.items) continue;
-            for (const item of r.items) {
-                if (!item.equipmentId || seen.has(item.equipmentId)) continue;
-                seen.add(item.equipmentId);
-                if (item.status === InspectionStatus.Abnormal) {
-                    abnormal.add(item.equipmentId);
-                }
+        abnormalRecords.forEach(r => {
+            if (r.status === 'pending' && !r.fixedDate && r.equipmentId) {
+                abnormal.add(r.equipmentId);
             }
-        }
+        });
         return abnormal;
-    }, [reports]);
+    }, [abnormalRecords]);
 
     // Helper: Check if marker is abnormal (O(1))
     const isMarkerAbnormal = (marker: EquipmentMarker) => {

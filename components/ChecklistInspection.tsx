@@ -6,7 +6,7 @@ import { StorageService } from '../services/storageService';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getFrequencyStatus, getNextInspectionDate, getCycleDays } from '../utils/inspectionUtils';
 import { THEME_COLORS } from '../constants';
-import { useLightSettings, HISTORY_KEYS, EQUIPMENT_KEYS } from '../hooks/useSystemData';
+import { useLightSettings, useAbnormalRecords, HISTORY_KEYS, EQUIPMENT_KEYS } from '../hooks/useSystemData';
 import BarcodeScanner from './BarcodeScanner';
 import CustomAlertModal from './CustomAlertModal';
 import { useQueryClient } from '@tanstack/react-query';
@@ -35,6 +35,17 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
     const [buildings, setBuildings] = useState<string[]>([]);
     const [equipmentNames, setEquipmentNames] = useState<string[]>([]);
     const { data: lightSettings } = useLightSettings(user);
+    const { data: abnormalRecords = [] } = useAbnormalRecords(user);
+
+    const pendingAbnormalMap = useMemo(() => {
+        const map = new Map<string, any>();
+        abnormalRecords.forEach(r => {
+            if (r.status === 'pending' && !r.fixedDate && r.equipmentId) {
+                map.set(r.equipmentId, r);
+            }
+        });
+        return map;
+    }, [abnormalRecords]);
 
     // Filtered Data for current view
     const [filteredEquipment, setFilteredEquipment] = useState<EquipmentDefinition[]>([]);
@@ -49,16 +60,25 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
     const getItemCategory = (e: EquipmentDefinition): 'PENDING' | 'COMPLETED_NORMAL' | 'ABNORMAL' | 'NOT_NEEDED' => {
         const inspectionItem = (currentReport?.items || []).find((i: any) => i.equipmentId === e.id);
         const status = getFrequencyStatus(e, lightSettings);
-        const isCompleted = status === 'COMPLETED' || !!inspectionItem;
+        const isCompletedToday = !!inspectionItem;
 
-        if (isCompleted) {
-            const isAbnormal = inspectionItem?.status === InspectionStatus.Abnormal ||
+        if (isCompletedToday) {
+            const isAbnormalToday = inspectionItem?.status === InspectionStatus.Abnormal ||
                 inspectionItem?.status === 'Abnormal' ||
                 inspectionItem?.status === '異常' ||
                 inspectionItem?.status === 'Fail';
-            if (isAbnormal) {
+            if (isAbnormalToday || pendingAbnormalMap.has(e.id)) {
                 return 'ABNORMAL';
             }
+            return 'COMPLETED_NORMAL';
+        }
+
+        // 若該設備正處於「待處理異常（異常複檢）」狀態，歸入「異常」分類（與首頁待檢/異常數字 100% 對齊）
+        if (pendingAbnormalMap.has(e.id)) {
+            return 'ABNORMAL';
+        }
+
+        if (status === 'COMPLETED') {
             return 'COMPLETED_NORMAL';
         }
 
@@ -72,7 +92,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
     const displayedEquipment = useMemo(() => {
         if (statusFilter === 'ALL') return filteredEquipment;
         return filteredEquipment.filter(e => getItemCategory(e) === statusFilter);
-    }, [filteredEquipment, statusFilter, currentReport, lightSettings]);
+    }, [filteredEquipment, statusFilter, currentReport, lightSettings, pendingAbnormalMap]);
 
     // Inspection Modal State (To be implemented, maybe simplistic for now)
     const [inspectingItem, setInspectingItem] = useState<EquipmentDefinition | null>(null);
@@ -782,27 +802,18 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                 // Use filteredEquipment instead of allEquipment
                                 const targetEquipment = filteredEquipment;
 
-                                // 新的統計邏輯 - 區分正常和異常
-                                let needInspectionCount = 0;  // 紅色燈號 (PENDING)
-                                let completedNormalCount = 0; // 已檢查且正常 (COMPLETED + Normal)
-                                let abnormalCount = 0;        // 已檢查但異常 (COMPLETED + Abnormal)
-                                let notNeededCount = 0;       // 綠色 + 橙色 (UNNECESSARY + CAN_INSPECT)
+                                // 統一使用 getItemCategory 計算 4 張狀態卡數字，確保與首頁及下方篩選清單 100% 一致
+                                let needInspectionCount = 0;  // 紅色燈號 (PENDING，已排除待複檢異常)
+                                let completedNormalCount = 0; // 已檢查且正常 (COMPLETED_NORMAL)
+                                let abnormalCount = 0;        // 待複檢異常或本次檢出異常 (ABNORMAL)
+                                let notNeededCount = 0;       // 綠色 + 黃色 (NOT_NEEDED)
 
                                 targetEquipment.forEach(e => {
-                                    const status = getFrequencyStatus(e, lightSettings);
-                                    if (status === 'PENDING') {
-                                        needInspectionCount++;  // 紅色: 需檢查
-                                    } else if (status === 'COMPLETED') {
-                                        // 檢查是否異常 - 從 currentReport 中查找
-                                        const inspectionItem = (currentReport?.items || []).find((i: any) => i.equipmentId === e.id);
-                                        if (inspectionItem?.status === InspectionStatus.Abnormal) {
-                                            abnormalCount++;    // 異常
-                                        } else {
-                                            completedNormalCount++; // 正常完成
-                                        }
-                                    } else {
-                                        notNeededCount++;       // 綠色 + 橙色: 不需檢查
-                                    }
+                                    const cat = getItemCategory(e);
+                                    if (cat === 'PENDING') needInspectionCount++;
+                                    else if (cat === 'ABNORMAL') abnormalCount++;
+                                    else if (cat === 'COMPLETED_NORMAL') completedNormalCount++;
+                                    else notNeededCount++;
                                 });
 
                                 return (
@@ -1048,25 +1059,24 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                     )}
                                 </div>
                             ) : (
-                                // 按燈號排序: 紅色 (PENDING) → 橙色 (CAN_INSPECT) → 綠色 (UNNECESSARY) → 已完成 (COMPLETED)
+                                // 按燈號排序: 紅色需檢查 (PENDING) → 橘色異常待複檢 (ABNORMAL) → 黃色可檢查 (CAN_INSPECT) → 綠色不需檢 (UNNECESSARY) → 已完成 (COMPLETED)
                                 [...displayedEquipment].sort((a, b) => {
-                                    const statusA = getFrequencyStatus(a, lightSettings);
-                                    const statusB = getFrequencyStatus(b, lightSettings);
-
-                                    const priority = {
-                                        'PENDING': 1,      // 紅色最優先
-                                        'CAN_INSPECT': 2,  // 橙色次之
-                                        'UNNECESSARY': 3,  // 綠色再次
-                                        'COMPLETED': 4     // 已完成最後
+                                    const getSortRank = (eq: EquipmentDefinition) => {
+                                        const hasToday = (currentReport?.items || []).some((i: any) => i.equipmentId === eq.id);
+                                        if (!hasToday && pendingAbnormalMap.has(eq.id)) return 2; // 異常待複檢排在需檢查之後
+                                        const st = hasToday ? 'COMPLETED' : getFrequencyStatus(eq, lightSettings);
+                                        if (st === 'PENDING') return 1;
+                                        if (st === 'CAN_INSPECT') return 3;
+                                        if (st === 'UNNECESSARY') return 4;
+                                        return 5;
                                     };
-
-                                    return priority[statusA] - priority[statusB];
+                                    return getSortRank(a) - getSortRank(b);
                                 }).map((item, index) => {
                                     const freqStatusRaw = getFrequencyStatus(item, lightSettings);
 
                                     // Check if item is in current report (active session)
-                                    // Use 'item.id' (UUID) to match
                                     const inspectionItem = (currentReport?.items || []).find((i: any) => i.equipmentId === item.id);
+                                    const isPendingAbnormal = !inspectionItem && pendingAbnormalMap.has(item.id);
 
                                     // Effective Status: If in current report, treat as COMPLETED. Else use database status.
                                     const freqStatus = inspectionItem ? 'COMPLETED' : freqStatusRaw;
@@ -1080,7 +1090,19 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                                     let labelStyle: React.CSSProperties = {};
                                     let iconContent = null; // No number by default
 
-                                    if (freqStatus === 'COMPLETED') {
+                                    if (isPendingAbnormal) {
+                                        statusLabel = '異常待複檢';
+                                        statusColor = '';
+                                        const abColor = lightSettings?.abnormal?.color || '#f97316';
+                                        labelStyle = {
+                                            backgroundColor: `${abColor}20`,
+                                            color: lightSettings?.abnormal?.color || '#c2410c'
+                                        };
+                                        rowBorder = 'border-orange-300 border-l-4 border-l-orange-500 hover:border-orange-400 bg-gradient-to-r from-white via-orange-50/70 to-amber-50/60 shadow-sm';
+                                        iconStyle = { backgroundColor: abColor };
+                                        iconBg = '';
+                                        iconContent = <span className="font-black text-sm">!</span>;
+                                    } else if (freqStatus === 'COMPLETED') {
                                         const isAbnormal = inspectionItem?.status === InspectionStatus.Abnormal;
                                         if (isAbnormal) {
                                             statusLabel = '已檢查+異常';
@@ -1229,29 +1251,41 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                                             <div className="flex items-center gap-2.5 shrink-0">
                                                 {/* Status Light Indicator (Right Side) */}
-                                                {freqStatus === 'PENDING' && (
-                                                    <div className="w-3.5 h-3.5 rounded-full shadow-md"
-                                                        style={{ backgroundColor: lightSettings?.red?.color || '#ef4444', boxShadow: `0 0 8px ${lightSettings?.red?.color || '#ef4444'}80` }}></div>
-                                                )}
-                                                {freqStatus === 'CAN_INSPECT' && (
-                                                    <div className="w-3.5 h-3.5 rounded-full shadow-md"
-                                                        style={{ backgroundColor: lightSettings?.yellow?.color || '#facc15', boxShadow: `0 0 8px ${lightSettings?.yellow?.color || '#facc15'}80` }}></div>
-                                                )}
-                                                {freqStatus === 'UNNECESSARY' && (
-                                                    <div className="w-3.5 h-3.5 rounded-full shadow-md"
-                                                        style={{ backgroundColor: lightSettings?.green?.color || '#10b981', boxShadow: `0 0 8px ${lightSettings?.green?.color || '#10b981'}80` }}></div>
-                                                )}
-                                                {freqStatus === 'COMPLETED' && (() => {
-                                                    const inspectionItem = (currentReport?.items || []).find((i: any) => i.equipmentId === item.id);
-                                                    const isAbnormal = inspectionItem?.status === InspectionStatus.Abnormal;
+                                                {isPendingAbnormal ? (
+                                                    <div
+                                                        className="w-3.5 h-3.5 rounded-full shadow-md"
+                                                        style={{
+                                                            backgroundColor: lightSettings?.abnormal?.color || '#f97316',
+                                                            boxShadow: `0 0 8px ${lightSettings?.abnormal?.color || '#f97316'}80`
+                                                        }}
+                                                    />
+                                                ) : (
+                                                    <>
+                                                        {freqStatus === 'PENDING' && (
+                                                            <div className="w-3.5 h-3.5 rounded-full shadow-md"
+                                                                style={{ backgroundColor: lightSettings?.red?.color || '#ef4444', boxShadow: `0 0 8px ${lightSettings?.red?.color || '#ef4444'}80` }}></div>
+                                                        )}
+                                                        {freqStatus === 'CAN_INSPECT' && (
+                                                            <div className="w-3.5 h-3.5 rounded-full shadow-md"
+                                                                style={{ backgroundColor: lightSettings?.yellow?.color || '#facc15', boxShadow: `0 0 8px ${lightSettings?.yellow?.color || '#facc15'}80` }}></div>
+                                                        )}
+                                                        {freqStatus === 'UNNECESSARY' && (
+                                                            <div className="w-3.5 h-3.5 rounded-full shadow-md"
+                                                                style={{ backgroundColor: lightSettings?.green?.color || '#10b981', boxShadow: `0 0 8px ${lightSettings?.green?.color || '#10b981'}80` }}></div>
+                                                        )}
+                                                        {freqStatus === 'COMPLETED' && (() => {
+                                                            const inspectionItem = (currentReport?.items || []).find((i: any) => i.equipmentId === item.id);
+                                                            const isAbnormal = inspectionItem?.status === InspectionStatus.Abnormal;
 
-                                                    if (isAbnormal) {
-                                                        const color = lightSettings?.abnormal?.color || '#f97316';
-                                                        return <div className="w-3.5 h-3.5 rounded-full shadow-md" style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}80` }} />;
-                                                    } else {
-                                                        return <div className="w-3.5 h-3.5 rounded-full shadow-md" style={{ backgroundColor: lightSettings?.completed?.color || '#10b981', boxShadow: `0 0 8px ${lightSettings?.completed?.color || '#10b981'}80` }}></div>;
-                                                    }
-                                                })()}
+                                                            if (isAbnormal) {
+                                                                const color = lightSettings?.abnormal?.color || '#f97316';
+                                                                return <div className="w-3.5 h-3.5 rounded-full shadow-md" style={{ backgroundColor: color, boxShadow: `0 0 8px ${color}80` }} />;
+                                                            } else {
+                                                                return <div className="w-3.5 h-3.5 rounded-full shadow-md" style={{ backgroundColor: lightSettings?.completed?.color || '#10b981', boxShadow: `0 0 8px ${lightSettings?.completed?.color || '#10b981'}80` }}></div>;
+                                                            }
+                                                        })()}
+                                                    </>
+                                                )}
 
                                                 <span className={`px-3 py-1 rounded-full text-xs font-black shadow-sm ${statusColor}`} style={labelStyle}>
                                                     {statusLabel}
@@ -1993,6 +2027,29 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                             const equipment = filteredEquipment.find(e => e.id === item.equipmentId);
                             itemsMap.set(item.equipmentId, { ...item, equipment });
                         }
+                    }
+                });
+                // 同步併入目前場域內處於「待處理異常 (abnormalRecords)」的設備，使明細彈窗數量與上方異常卡片一致
+                filteredEquipment.forEach((eq) => {
+                    const pendingRec = pendingAbnormalMap.get(eq.id);
+                    if (pendingRec && !itemsMap.has(eq.id)) {
+                        itemsMap.set(eq.id, {
+                            equipmentId: eq.id,
+                            name: pendingRec.equipmentName || eq.name,
+                            barcode: pendingRec.barcode || eq.barcode,
+                            status: InspectionStatus.Abnormal,
+                            lastUpdated: pendingRec.inspectionDate || pendingRec.updatedAt || pendingRec.createdAt,
+                            notes: pendingRec.abnormalReason || pendingRec.notes || '',
+                            checkResults: Array.isArray(pendingRec.abnormalItems)
+                                ? pendingRec.abnormalItems.map((cName: string) => ({
+                                      name: cName,
+                                      value: pendingRec.abnormalValue !== undefined && pendingRec.abnormalValue !== ''
+                                          ? pendingRec.abnormalValue
+                                          : false,
+                                  }))
+                                : [],
+                            equipment: eq,
+                        });
                     }
                 });
                 const abnormalItems = Array.from(itemsMap.values());
