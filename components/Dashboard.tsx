@@ -1798,7 +1798,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
 
     return (
-        <div className={`flex flex-col h-full ${styles.bg} ${styles.text} transition-colors duration-300`}>
+        <div className={`flex flex-col h-full w-full max-w-full overflow-x-hidden ${styles.bg} ${styles.text} transition-colors duration-300`}>
             {/* Modern Gradient Header */}
             <div className="bg-gradient-to-r from-slate-700 via-slate-800 to-slate-900 text-white py-3 sm:py-4 px-3 sm:px-4 shadow-xl flex-shrink-0">
                 <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
@@ -1913,12 +1913,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             </div>
 
             {/* Main Content Area */}
-            <div className="flex-1 overflow-y-auto pb-24 custom-scrollbar transition-colors duration-300" style={styles.patternStyle}>
+            <div className="flex-1 overflow-y-auto overflow-x-hidden overscroll-x-none pb-24 custom-scrollbar transition-colors duration-300" style={styles.patternStyle}>
                 <div className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-4 sm:space-y-6">
 
                     {/* User Info & Quick Search Row */}
-                    <div className="flex items-center justify-between gap-4 mb-3">
-                        <div className="flex items-center gap-4">
+                    <div className="flex items-center justify-between gap-2.5 sm:gap-4 mb-3 min-w-0">
+                        <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                             <div>
                                 <p className={`text-sm font-bold transition-colors ${styles.isDark ? 'text-white drop-shadow-sm' : 'text-slate-800'}`}>{getTimeGreeting()}，{user.displayName || t('guest')}</p>
                                 <p className={`text-xs mt-0.5 transition-colors ${styles.isDark ? 'text-slate-300' : 'text-slate-500'}`}>{formatDateTime(currentDateTime)}</p>
@@ -1950,7 +1950,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                         {/* Compact Quick Search with Scanner Viewfinder & Sweep */}
                         {((!user.isGuest && (isAdmin || systemSettings?.allowInspectorQuickSearch !== false)) || (user.isGuest && systemSettings?.allowGuestQuickSearch !== false)) && (
-                            <div className="relative flex-1 max-w-md group">
+                            <div className="relative flex-1 min-w-0 max-w-md group">
                                 <style>{`
                                     @keyframes scannerSweepX {
                                         0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
@@ -2080,33 +2080,33 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                     {/* 評審 Demo 沙盒專用工具列（僅在 DEMO_ORG_ID 組織下顯示，正式組織完全隱藏） */}
                     {!user.isGuest && user.currentOrganizationId === DEMO_ORG_ID && (
-                        <div className="bg-indigo-950/85 border border-indigo-400/40 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-white shadow-md">
-                            <div className="flex items-center gap-2 text-xs">
+                        <div className="w-full max-w-full bg-indigo-950/85 border border-indigo-400/40 rounded-xl p-3 sm:px-4 sm:py-2.5 flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-2.5 text-white shadow-md overflow-hidden">
+                            <div className="flex items-center gap-2 text-xs min-w-0">
                                 <span className="px-2 py-0.5 rounded bg-indigo-500/30 border border-indigo-300/40 text-indigo-200 font-bold shrink-0">
                                     評審體驗專區
                                 </span>
-                                <span className="text-slate-200 font-medium">
-                                    可安心測試各項功能（與正式資料完全隔離），測完或需要重新體驗可一鍵恢復初始狀態。
+                                <span className="text-slate-200 font-medium leading-snug break-words min-w-0">
+                                    測完或需要重新體驗可一鍵恢復初始狀態。
                                 </span>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
+                            <div className="grid grid-cols-2 md:flex md:flex-wrap items-center gap-2 w-full md:w-auto">
                                 <button
                                     type="button"
                                     onClick={() => downloadDemoQrCode('DN42')}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors"
+                                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 md:py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors truncate"
                                     title="下載範例條碼 DN42 QR Code 圖檔，供無鏡頭桌機上傳掃碼測試"
                                 >
-                                    <QrCode className="w-3.5 h-3.5 text-cyan-300" />
-                                    <span>下載測試 QR (DN42)</span>
+                                    <QrCode className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                                    <span className="truncate">下載測試 QR (DN42)</span>
                                 </button>
                                 <button
                                     type="button"
                                     onClick={() => downloadDemoQrCode('DN23')}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors"
+                                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 md:py-1.5 bg-white/10 hover:bg-white/20 border border-white/20 rounded-lg text-xs font-bold text-white transition-colors truncate"
                                     title="下載範例條碼 DN23 QR Code 圖檔，供無鏡頭桌機上傳掃碼測試"
                                 >
-                                    <QrCode className="w-3.5 h-3.5 text-cyan-300" />
-                                    <span>下載測試 QR (DN23)</span>
+                                    <QrCode className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                                    <span className="truncate">下載測試 QR (DN23)</span>
                                 </button>
                                 <button
                                     type="button"
@@ -2126,9 +2126,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                             setIsResettingDemoBanner(false);
                                         }
                                     }}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg text-xs font-bold shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                                    className="col-span-2 md:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 md:py-1.5 bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg text-xs font-bold shadow-sm transition-all active:scale-95 disabled:opacity-50"
                                 >
-                                    <RefreshCw className={`w-3.5 h-3.5 ${isResettingDemoBanner ? 'animate-spin' : ''}`} />
+                                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isResettingDemoBanner ? 'animate-spin' : ''}`} />
                                     <span>{isResettingDemoBanner ? '恢復中...' : '一鍵恢復示範資料'}</span>
                                 </button>
                             </div>

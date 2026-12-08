@@ -820,9 +820,10 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             // 1. Prepare Snapshot Data
             // Build check results snapshot
             const checkResultsSnapshot = currentEquipment.checkItems.map(item => {
+                const rawVal = checkResults[item.id];
                 const result: any = {
                     name: item.name || '',
-                    value: checkResults[item.id] ?? ''
+                    value: item.inputType === 'number' && rawVal !== undefined && rawVal !== '' ? Number(rawVal) : (rawVal ?? '')
                 };
 
                 if (item.inputType === 'number') {
@@ -1245,7 +1246,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 )}
                                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                                                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                                    正常 {st.done}
+                                                    不需檢查 {st.done}
                                                 </span>
                                             </div>
                                         </div>
@@ -1290,9 +1291,9 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                             <span className="hidden sm:inline">可檢</span> {currentMapStats.canInspect}
                         </span>
                     )}
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" title="已完成 / 不需檢查（綠燈）">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" title="不需檢查（綠燈）">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        <span className="hidden sm:inline">正常</span> {currentMapStats.done}
+                        <span className="hidden sm:inline">不需檢查</span> {currentMapStats.done}
                     </span>
                 </div>
             </div>
@@ -1361,7 +1362,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 onDragStart={(e) => e.preventDefault()}
                             />
 
-                            {/* Markers（1:1 原生解析度渲染，零 CSS scale 模糊） */}
+                            {/* Markers（1:1 原生解析度渲染，依實際渲染圖寬動態調整精巧尺寸與 1px 細緻邊框） */}
                             {currentMap.markers.map(marker => {
                                 const isInteractable = !!marker.equipmentId;
                                 const isNextTarget = isNavActive && activeTarget?.marker.id === marker.id;
@@ -1370,32 +1371,38 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 const dotColorClass = getMarkerColor(marker);
                                 const isGreenDone = dotColorClass === 'bg-emerald-500';
                                 const shouldDim = dimCompletedMarkers && isGreenDone && !isNextTarget && !isCurrentPos;
-                                const isZoomedIn = zoom >= 1.35;
+                                const renderedMapW = (baseMapSize?.w || 360) * zoom;
+                                const sizeTier = renderedMapW < 540 ? 'compact' : renderedMapW < 1050 ? 'normal' : 'large';
 
                                 return (
                                     <button
                                         key={`${marker.id}-${renderKey}`}
                                         onClick={() => handleMarkerClick(marker)}
                                         disabled={!isInteractable}
-                                        className={`absolute z-20 rounded-full flex items-center justify-center bg-white text-slate-900 font-black leading-none tracking-tight whitespace-nowrap border-2 border-slate-700/90 shadow-md transition-opacity pointer-events-auto
-                                            ${isZoomedIn ? 'h-6 px-2.5 gap-1.5 text-xs' : 'h-[19px] px-1.5 gap-1 text-[10px]'}
-                                            ${isInteractable ? 'hover:ring-2 hover:ring-blue-500 hover:opacity-100 hover:z-50 cursor-pointer' : 'cursor-default opacity-80'}
+                                        className={`absolute z-20 rounded-full flex items-center justify-center bg-white/95 text-slate-800 leading-none tracking-tight whitespace-nowrap border border-slate-400/90 shadow-xs transition-opacity pointer-events-auto
+                                            ${sizeTier === 'compact'
+                                                ? 'h-3.5 px-1 gap-0.5 text-[7px] font-bold'
+                                                : sizeTier === 'normal'
+                                                    ? 'h-[18px] px-1.5 gap-1 text-[9.5px] font-extrabold'
+                                                    : 'h-5 px-2 gap-1 text-[11px] font-extrabold'}
+                                            ${isInteractable ? 'hover:ring-2 hover:ring-blue-500 hover:border-blue-500 hover:opacity-100 hover:z-50 cursor-pointer' : 'cursor-default opacity-80'}
                                             ${shouldDim ? 'opacity-25' : ''}
                                         `}
                                         style={{
                                             left: `${pos.x}%`,
                                             top: `${pos.y}%`,
                                             transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
+                                            WebkitTextSizeAdjust: 'none',
                                         }}
                                     >
                                         {isCurrentPos && (
-                                            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-red-600 shadow-[0_0_8px_rgba(220,38,38,0.85)] animate-pulse" />
+                                            <span className="pointer-events-none absolute -inset-1 rounded-full border-[1.5px] border-red-600 shadow-[0_0_6px_rgba(220,38,38,0.8)] animate-pulse" />
                                         )}
                                         {isNextTarget && (
-                                            <span className="pointer-events-none absolute -inset-1.5 rounded-full border-2 border-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.95)] animate-pulse" />
+                                            <span className="pointer-events-none absolute -inset-1 rounded-full border-[1.5px] border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
                                         )}
                                         <span
-                                            className={`${isZoomedIn ? 'w-2.5 h-2.5' : 'w-2 h-2'} rounded-full shrink-0 ${dotColorClass}`}
+                                            className={`${sizeTier === 'large' ? 'w-2 h-2' : 'w-1.5 h-1.5'} rounded-full shrink-0 ${dotColorClass}`}
                                             style={getMarkerStyle(marker)}
                                         />
                                         <span>{marker.equipmentId}</span>
@@ -1478,8 +1485,10 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                             )}
 
                             {/* 站點順序編號徽章：全路徑開啟時顯示全部；平時僅在推薦目標頭頂標示 */}
-                            {isNavActive && (
-                                showFullRoute ? (
+                            {isNavActive && (() => {
+                                const isCompactMap = (baseMapSize?.w || 360) * zoom < 540;
+                                const badgeOffsetY = isCompactMap ? 18 : 24;
+                                return showFullRoute ? (
                                     inspectionRoute.map((item) => {
                                         const rPos = getPos(item.marker);
                                         return (
@@ -1489,12 +1498,12 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 style={{
                                                     left: `${rPos.x}%`,
                                                     top: `${rPos.y}%`,
-                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-25px)`
+                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-${badgeOffsetY}px)`
                                                 }}
                                             >
-                                                <div className={`px-2 py-0.5 rounded-full text-[11px] font-black flex items-center justify-center shadow-md border ${
+                                                <div className={`px-1.5 py-0.5 rounded-full ${isCompactMap ? 'text-[9px]' : 'text-[10.5px]'} font-black flex items-center justify-center shadow-md border ${
                                                     activeTarget?.marker.id === item.marker.id
-                                                        ? 'bg-blue-600 text-white border-white ring-2 ring-blue-400 scale-105'
+                                                        ? 'bg-blue-600 text-white border-white ring-1 ring-blue-400'
                                                         : 'bg-slate-900/95 text-amber-300 border-slate-700'
                                                 }`}>
                                                     <span>第{item.step}站</span>
@@ -1513,33 +1522,35 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                 style={{
                                                     left: `${tPos.x}%`,
                                                     top: `${tPos.y}%`,
-                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-25px)`
+                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-${badgeOffsetY}px)`
                                                 }}
                                             >
-                                                <div className="px-2 py-0.5 rounded-full text-[11px] font-black flex items-center justify-center shadow-md bg-black text-amber-300 whitespace-nowrap">
+                                                <div className={`px-1.5 py-0.5 rounded-full ${isCompactMap ? 'text-[9px]' : 'text-[10.5px]'} font-black flex items-center justify-center shadow-md bg-black text-amber-300 whitespace-nowrap`}>
                                                     <span>{isAtCurrentSpot ? '當前待檢' : '下一站'}</span>
                                                 </div>
-                                                <div className="w-0 h-0 mx-auto border-x-4 border-x-transparent border-t-4 border-t-black" />
+                                                <div className="w-0 h-0 mx-auto border-x-[3px] border-x-transparent border-t-[3px] border-t-black" />
                                             </div>
                                         );
                                     })()
-                                )
-                            )}
+                                );
+                            })()}
 
                             {/* 當前巡檢位置「目前所在」膠囊指標 */}
                             {isNavActive && userLocation && (() => {
                                 const uPos = (userLocation.markerId && markerDisplayPos[userLocation.markerId]) || userLocation;
+                                const isCompactMap = (baseMapSize?.w || 360) * zoom < 540;
+                                const badgeOffsetY = isCompactMap ? 18 : 24;
                                 return (
                                     <div
                                         className="absolute pointer-events-none z-30"
                                         style={{
                                             left: `${uPos.x}%`,
                                             top: `${uPos.y}%`,
-                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(25px)`
+                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(${badgeOffsetY}px)`
                                         }}
                                     >
-                                        <div className="w-0 h-0 mx-auto border-x-4 border-x-transparent border-b-4 border-b-red-600" />
-                                        <div className="px-2 py-0.5 rounded-full text-[11px] font-black flex items-center justify-center shadow-md bg-red-600 text-white border border-white/80 whitespace-nowrap">
+                                        <div className="w-0 h-0 mx-auto border-x-[3px] border-x-transparent border-b-[3px] border-b-red-600" />
+                                        <div className={`px-1.5 py-0.5 rounded-full ${isCompactMap ? 'text-[9px]' : 'text-[10.5px]'} font-black flex items-center justify-center shadow-md bg-red-600 text-white border border-white/80 whitespace-nowrap`}>
                                             <span>目前所在</span>
                                         </div>
                                     </div>
@@ -1549,7 +1560,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     )}
                 </div>
 
-                {/* 巡檢導引資訊卡 (HUD) — 錨定於深色畫布右上角，永不覆蓋頂部白色標題列 */}
+                {/* 巡檢導引資訊卡 (HUD) — 手機版頂部左右置中對稱滿版，桌機版錨定右上角 */}
                 {isNavActive && userLocation && (
                     isHudCollapsed ? (
                         <div
@@ -1559,15 +1570,15 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                             onPointerUp={(e) => handleHudPointerUp(e, () => setIsHudCollapsed(false))}
                             style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
                             title="拖曳可移動位置；點擊可展開"
-                            className="absolute top-3 right-3 sm:top-4 sm:right-4 z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-xl py-1.5 px-2.5 shadow-xl border border-slate-200/90 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none"
+                            className="absolute top-2.5 left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-xl py-1.5 px-2.5 shadow-xl border border-slate-200/90 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing touch-none select-none"
                         >
                             <div className="flex items-center gap-1.5 min-w-0">
                                 <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
-                                <span className="text-xs font-extrabold text-slate-900 truncate max-w-[85px] sm:max-w-[110px]">{userLocation.name}</span>
+                                <span className="text-xs font-extrabold text-slate-900 truncate max-w-[100px] sm:max-w-[110px]">{userLocation.name}</span>
                                 {activeTarget && activeTarget.marker.id !== userLocation.markerId && (
                                     <>
                                         <span className="text-slate-400 text-[11px] font-bold shrink-0">➔</span>
-                                        <span className="text-xs font-black text-blue-700 truncate max-w-[95px] sm:max-w-[120px]">{activeTarget.eq.name}</span>
+                                        <span className="text-xs font-black text-blue-700 truncate max-w-[110px] sm:max-w-[120px]">{activeTarget.eq.name}</span>
                                     </>
                                 )}
                             </div>
@@ -1579,7 +1590,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         <div
                             data-hud-overlay
                             style={{ transform: `translate(${hudOffset.x}px, ${hudOffset.y}px)` }}
-                            className="absolute top-3 right-3 sm:top-4 sm:right-4 w-[272px] sm:w-[292px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl p-2.5 shadow-xl border border-slate-200/90 select-none"
+                            className="absolute top-2.5 left-2.5 right-2.5 sm:top-4 sm:left-auto sm:right-4 sm:w-[292px] z-40 bg-white/95 backdrop-blur-xl text-slate-900 rounded-2xl p-2 sm:p-2.5 shadow-xl border border-slate-200/90 select-none"
                         >
                             {/* 頂部標題列（按住可拖曳移動位置，雙擊歸位） */}
                             <div
@@ -1716,16 +1727,16 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     )
                 )}
 
-                {/* Floating Controls Toolbar (RWD Optimized) */}
+                {/* Floating Controls Toolbar (RWD Optimized — 手機螢幕一屏完整容納所有按鈕不切邊) */}
                 <div
                     data-hud-overlay
-                    className="absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1.5 sm:gap-2 bg-white/95 backdrop-blur shadow-2xl rounded-full px-3 py-1.5 sm:px-4 sm:py-2 border border-slate-200 z-40 max-w-[96vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden cursor-default"
+                    className="absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1 sm:gap-2 bg-white/95 backdrop-blur shadow-2xl rounded-full px-2.5 py-1.5 sm:px-4 sm:py-2 border border-slate-200 z-40 max-w-[96vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden cursor-default"
                 >
                     {activeTarget && (
                         <>
                             <button
                                 onClick={() => handleMarkerClick(activeTarget.marker)}
-                                className="px-3.5 py-1.5 rounded-full text-xs font-extrabold transition-all active:scale-95 flex items-center justify-center shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/25"
+                                className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold transition-all active:scale-95 flex items-center justify-center shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/25"
                                 title={`直接掃碼驗證並點檢目前推薦目標（${activeTarget.eq.barcode}）`}
                             >
                                 <span>點檢</span>
@@ -1734,14 +1745,14 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 <button
                                     type="button"
                                     onClick={() => setRouteStepIndex(prev => (prev + 1) % inspectionRoute.length)}
-                                    className="px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-95 flex items-center gap-1 shrink-0 cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300"
+                                    className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition-all active:scale-95 flex items-center gap-0.5 sm:gap-1 shrink-0 cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300"
                                     title="現場若有障礙物阻擋，先略過切換下一站"
                                 >
                                     <span>略過</span>
-                                    <SkipForward className="w-3.5 h-3.5" />
+                                    <SkipForward className="hidden sm:inline w-3.5 h-3.5" />
                                 </button>
                             )}
-                            <div className="w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
+                            <div className="hidden sm:block w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
                         </>
                     )}
                     <button
@@ -1749,64 +1760,64 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                             setIsNavActive(prev => {
                                 const next = !prev;
                                 if (next) {
-                                    // 重新開啟導引面板時歸回右上角預設位置並展開，但不強制拉動/放大使用者目前觀看的地圖視角
                                     setIsHudCollapsed(false);
                                     setHudOffset({ x: 0, y: 0 });
                                 }
                                 return next;
                             });
                         }}
-                        className={`px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-90 flex items-center gap-1 shrink-0 cursor-pointer ${
+                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition-all active:scale-90 flex items-center gap-1 shrink-0 cursor-pointer ${
                             isNavActive
-                                ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+                                ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                         }`}
                         title="切換巡檢導引卡與路徑顯示"
                     >
-                        <Crosshair className="w-3.5 h-3.5" />
+                        <Crosshair className="hidden sm:inline w-3.5 h-3.5" />
                         <span>導引</span>
                     </button>
                     <button
                         onClick={() => setDimCompletedMarkers(prev => !prev)}
-                        className={`px-2.5 py-1.5 rounded-full text-xs font-bold transition-all active:scale-90 flex items-center gap-1 shrink-0 cursor-pointer ${
+                        className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition-all active:scale-90 flex items-center gap-1 shrink-0 cursor-pointer ${
                             dimCompletedMarkers
-                                ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30'
+                                ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/30'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                         }`}
                         title="淡化已完成/不需檢的綠燈點位，突顯待檢與異常設備"
                     >
-                        {dimCompletedMarkers ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                        <span>只看需檢</span>
+                        {dimCompletedMarkers ? <EyeOff className="hidden sm:inline w-3.5 h-3.5" /> : <Eye className="hidden sm:inline w-3.5 h-3.5" />}
+                        <span className="sm:hidden">需檢</span>
+                        <span className="hidden sm:inline">只看需檢</span>
                     </button>
-                    <div className="w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
+                    <div className="hidden sm:block w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
                     <button
                         onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}
-                        className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                        className="p-1 sm:p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer shrink-0"
                         title={t('zoomOut')}
                     >
-                        <ZoomOut className="w-5 h-5" />
+                        <ZoomOut className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
-                    <span className="text-xs font-bold text-slate-500 min-w-[2.8rem] text-center select-none shrink-0 tabular-nums">
+                    <span className="text-[11px] sm:text-xs font-bold text-slate-500 min-w-[2.2rem] sm:min-w-[2.8rem] text-center select-none shrink-0 tabular-nums">
                         {Math.round(zoom * 100)}%
                     </span>
                     <button
                         onClick={() => setZoom(z => Math.min(4, z + 0.25))}
-                        className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                        className="p-1 sm:p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer shrink-0"
                         title={t('zoomIn')}
                     >
-                        <ZoomIn className="w-5 h-5" />
+                        <ZoomIn className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
-                    <div className="w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
+                    <div className="hidden sm:block w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
                     <button
                         onClick={() => setRotation(r => (r + 90) % 360)}
-                        className="p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer"
+                        className="p-1 sm:p-1.5 hover:bg-slate-100 rounded-full text-slate-600 transition-colors active:scale-90 cursor-pointer shrink-0"
                         title={t('rotate')}
                     >
-                        <RotateCw className="w-5 h-5" />
+                        <RotateCw className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
                     <button
                         onClick={handleResetView}
-                        className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full text-xs font-bold text-slate-600 transition-colors shrink-0 cursor-pointer"
+                        className="px-2 sm:px-3 py-1 sm:py-1.5 bg-slate-100 hover:bg-slate-200 rounded-full text-[11px] sm:text-xs font-bold text-slate-600 transition-colors shrink-0 cursor-pointer"
                     >
                         {t('resetView')}
                     </button>
@@ -1825,286 +1836,367 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                 }}
             />
 
-            {/* Check Items Modal */}
-            {currentEquipment && (
-                <div className="fixed inset-0 bg-slate-900/90 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl flex flex-col max-h-[90vh]">
-                        {/* Modal Header */}
-                        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 rounded-t-2xl">
-                            <div>
-                                <h3 className="font-bold text-lg text-slate-800">檢查: {currentEquipment.name}</h3>
-                                <p className="text-xs text-slate-500">{currentEquipment.barcode}</p>
-                            </div>
-                            <button
-                                onClick={() => {
-                                    setCurrentEquipment(null);
-                                    setSelectedMarker(null);
-                                }}
-                                className="text-slate-400 hover:text-slate-600"
-                            >
-                                <X className="w-6 h-6" />
-                            </button>
-                        </div>
+            {/* Check Items Modal（與清單檢查統一採用精緻卡片式 UI） */}
+            {currentEquipment && (() => {
+                const currentStatus = determineStatus();
+                const isFormAbnormal = currentStatus === InspectionStatus.Abnormal;
+                const missingNumericItems = currentEquipment.checkItems.filter(ci =>
+                    ci.inputType === 'number' &&
+                    (checkResults[ci.id] === undefined || checkResults[ci.id] === '' || Number.isNaN(Number(checkResults[ci.id])))
+                );
 
-                        {/* Modal Content */}
-                        <div className="p-6 overflow-y-auto space-y-6">
-                            {/* Check Items */}
-                            <div className="flex items-center justify-between">
-                                <label className="text-sm font-bold text-slate-700 flex items-center">
-                                    <ClipboardCheck className="w-4 h-4 mr-1.5" /> {t('checkItemsList')}
-                                </label>
-                            </div>
-                            {currentEquipment.checkItems.map(item => (
-                                <div key={item.id} className="space-y-2">
-                                    <label className="block text-sm font-bold text-slate-700">{item.name}</label>
-                                    {item.inputType === 'boolean' ? (
-                                        <div className="flex gap-3">
-                                            <button
-                                                onClick={() => handleCheckItemChange(item.id, true)}
-                                                className={`flex-1 py-3 rounded-xl font-bold transition-all ${checkResults[item.id] === true
-                                                    ? 'bg-green-600 text-white shadow-lg'
-                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                                    }`}
-                                            >
-                                                <CheckCircle className="w-5 h-5 inline mr-2" />
-                                                正常
-                                            </button>
-                                            <button
-                                                onClick={() => handleCheckItemChange(item.id, false)}
-                                                className={`flex-1 py-3 rounded-xl font-bold transition-all ${checkResults[item.id] === false
-                                                    ? 'bg-red-600 text-white shadow-lg'
-                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                                    }`}
-                                            >
-                                                <AlertTriangle className="w-5 h-5 inline mr-2" />
-                                                異常
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className="flex gap-2 items-center">
-                                            <input
-                                                type="number"
-                                                step="0.01"
-                                                value={checkResults[item.id] || ''}
-                                                onChange={(e) => handleCheckItemChange(item.id, parseFloat(e.target.value))}
-                                                className="flex-1 px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 text-slate-900"
-                                                placeholder="輸入數值"
-                                            />
-                                            {item.unit && <span className="text-slate-600 font-medium">{item.unit}</span>}
-                                        </div>
-                                    )}
-                                    {item.inputType === 'number' && item.thresholdMode && (
-                                        <p className="text-xs text-slate-500">
-                                            <span className="font-bold">{t('specRange')}</span>: {item.thresholdMode === 'range' ? `${item.val1} ~ ${item.val2}` : `${item.thresholdMode} ${item.val1}`}
-                                        </p>
-                                    )}
+                return (
+                    <div className="fixed inset-0 bg-slate-900/75 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
+                        <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200">
+                            {/* Modal Header */}
+                            <div className="px-5 py-4 border-b border-slate-100 flex justify-between items-center bg-white rounded-t-2xl shrink-0">
+                                <div>
+                                    <h3 className="font-extrabold text-lg text-slate-800">檢查: {currentEquipment.name}</h3>
+                                    <p className="text-xs font-mono font-semibold text-slate-500 mt-0.5">{currentEquipment.barcode}</p>
                                 </div>
-                            ))}
-
-                            {/* Tag Management & Equipment Photo Row */}
-                            <div className="flex items-start justify-between gap-4">
-                                <div className="flex-1 space-y-3">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-sm font-bold text-slate-700 flex items-center">
-                                        <Tag className="w-4 h-4 mr-2" /> 設備標籤
-                                    </label>
-                                    <button
-                                        onClick={() => setShowTagInput(!showTagInput)}
-                                        className={`p-1 rounded-lg transition-all ${showTagInput ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-400 hover:text-blue-500 hover:bg-blue-50'}`}
-                                        title="新增標籤"
-                                    >
-                                        <Plus className={`w-4 h-4 transition-transform duration-300 ${showTagInput ? 'rotate-45' : ''}`} />
-                                    </button>
-                                </div>
-                                <div className="flex flex-wrap gap-2 mb-2 min-h-[32px]">
-                                    {inspectingTags.map((tag, idx) => (
-                                        <span
-                                            key={idx}
-                                            className="inline-flex items-center px-2 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100 group/tag transition-all hover:bg-blue-100"
-                                        >
-                                            #{tag}
-                                            <button
-                                                onClick={() => setInspectingTags(prev => prev.filter((_, i) => i !== idx))}
-                                                className="ml-1.5 p-0.5 rounded-full hover:bg-blue-200 text-blue-400 hover:text-blue-600 transition-colors"
-                                            >
-                                                <X className="w-3 h-3" />
-                                            </button>
-                                        </span>
-                                    ))}
-                                    {inspectingTags.length === 0 && !showTagInput && (
-                                        <span className="text-xs text-slate-400 italic">{t('noTags')}</span>
-                                    )}
-                                </div>
-                                {showTagInput && (
-                                    <div className="relative animate-in slide-in-from-top-2 duration-200">
-                                        <input
-                                            type="text"
-                                            value={tagInput}
-                                            autoFocus
-                                            onChange={(e) => setTagInput(e.target.value)}
-                                            onKeyDown={(e) => {
-                                                if (e.key === 'Enter') {
-                                                    const val = tagInput.trim();
-                                                    if (val) {
-                                                        const newTags = val.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !inspectingTags.includes(t));
-                                                        if (newTags.length > 0) {
-                                                            setInspectingTags(prev => [...prev, ...newTags]);
-                                                        }
-                                                        setTagInput('');
-                                                    }
-                                                }
-                                                if (e.key === 'Escape') {
-                                                    setShowTagInput(false);
-                                                }
-                                            }}
-                                            onBlur={() => {
-                                                if (tagInput.trim()) {
-                                                    const val = tagInput.trim();
-                                                    const newTags = val.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !inspectingTags.includes(t));
-                                                    if (newTags.length > 0) {
-                                                        setInspectingTags(prev => [...prev, ...newTags]);
-                                                    }
-                                                    setTagInput('');
-                                                }
-                                            }}
-                                            placeholder={t('addTagPlaceholder')}
-                                            className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
-                                        />
-                                        <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                                            <span className="text-[10px] font-bold text-slate-300 mr-1">{t('enterToSubmit')}</span>
-                                        </div>
-                                    </div>
-                                )}
-                                </div>
-
-                                {/* 設備照片縮圖（點選可放大） */}
-                                {currentEquipment?.photoUrl && (
-                                    <div className="shrink-0 flex flex-col items-center">
-                                        <div
-                                            onClick={() => setPreviewPhotoUrl(currentEquipment.photoUrl!)}
-                                            className="relative group cursor-pointer w-20 h-20 rounded-xl overflow-hidden border-2 border-slate-200 hover:border-purple-500 shadow-sm transition-all bg-slate-100"
-                                            title="點擊放大查看設備照片"
-                                        >
-                                            <img
-                                                src={currentEquipment.photoUrl}
-                                                alt={currentEquipment.name}
-                                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                            />
-                                            <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-xs font-bold gap-1">
-                                                <Eye className="w-4 h-4 text-white" />
-                                            </div>
-                                        </div>
-                                        <span className="text-[10px] text-slate-400 mt-1 font-medium">點選放大</span>
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Notes & Abnormal Photo - Side-by-Side Red Box if Abnormal */}
-                            {determineStatus() === InspectionStatus.Abnormal ? (
-                                <div
-                                    ref={abnormalSectionRef}
-                                    className="p-3.5 bg-red-50/70 border-2 border-red-200 rounded-2xl space-y-2.5 animate-in fade-in duration-200"
+                                <button
+                                    onClick={() => {
+                                        setCurrentEquipment(null);
+                                        setSelectedMarker(null);
+                                    }}
+                                    className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
                                 >
-                                    <div className="flex items-center justify-between">
-                                        <span className="text-xs font-extrabold text-red-700 flex items-center gap-1.5">
-                                            <AlertTriangle className="w-4 h-4 text-red-600" />
-                                            異常回報專區（說明與照片皆為必填）
-                                        </span>
-                                    </div>
+                                    <X className="w-5 h-5" />
+                                </button>
+                            </div>
 
-                                    <div className="flex gap-3 items-stretch">
-                                        {/* Left: Abnormal Notes */}
-                                        <div className="flex-1 flex flex-col">
-                                            <label className="text-[11px] font-extrabold text-slate-700 mb-1 flex items-center">
-                                                <FileText className="w-3.5 h-3.5 mr-1 text-red-600" />
-                                                異常說明 <span className="text-red-600 ml-0.5">*</span>
+                            {/* Modal Content */}
+                            <div className="p-5 overflow-y-auto space-y-5 custom-scrollbar">
+                                {/* Top Row: Tag Management + Equipment Photo Thumbnail */}
+                                <div className="flex items-start justify-between gap-4">
+                                    <div className="flex-1 space-y-2.5">
+                                        <div className="flex items-center justify-between">
+                                            <label className="text-xs font-bold text-slate-500 uppercase flex items-center">
+                                                <Tag className="w-3.5 h-3.5 mr-1.5" /> 設備標籤
                                             </label>
-                                            <textarea
-                                                value={notes}
-                                                onChange={(e) => setNotes(e.target.value)}
-                                                placeholder="請詳細描述異常原因..."
-                                                className={`w-full flex-1 p-2.5 border rounded-xl text-sm focus:outline-none min-h-[104px] resize-none transition-colors text-slate-900 bg-white ${
-                                                    !notes.trim()
-                                                        ? 'border-red-300 focus:border-red-500 placeholder:text-red-300'
-                                                        : 'border-emerald-300 focus:border-emerald-500'
-                                                }`}
-                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowTagInput(!showTagInput)}
+                                                className={`p-1 rounded-full transition-all cursor-pointer ${showTagInput ? 'bg-blue-100 text-blue-600' : 'bg-slate-100 text-slate-400 hover:text-blue-600 hover:bg-blue-50'}`}
+                                                title="新增標籤"
+                                            >
+                                                <Plus className={`w-3.5 h-3.5 transition-transform duration-300 ${showTagInput ? 'rotate-45' : ''}`} />
+                                            </button>
                                         </div>
-
-                                        {/* Right: Abnormal Photo */}
-                                        <div className="w-32 sm:w-36 shrink-0 flex flex-col">
-                                            <label className="text-[11px] font-extrabold text-slate-700 mb-1 flex items-center">
-                                                <Camera className="w-3.5 h-3.5 mr-1 text-red-600" />
-                                                異常照片 <span className="text-red-600 ml-0.5">*</span>
-                                            </label>
-
-                                            {abnormalPhotoUrl ? (
-                                                <div className="relative flex-1 min-h-[104px] rounded-xl overflow-hidden border-2 border-emerald-400 bg-white shadow-xs group">
-                                                    <img
-                                                        src={abnormalPhotoUrl}
-                                                        alt="異常現場照片"
-                                                        onClick={() => setPreviewPhotoUrl(abnormalPhotoUrl)}
-                                                        className="w-full h-[104px] object-cover cursor-pointer hover:opacity-90 transition-opacity"
-                                                        title="點擊放大檢視"
-                                                    />
+                                        <div className="flex flex-wrap gap-1.5 min-h-[26px]">
+                                            {inspectingTags.map((tag, idx) => (
+                                                <span
+                                                    key={idx}
+                                                    className="inline-flex items-center px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100 transition-all hover:bg-blue-100"
+                                                >
+                                                    #{tag}
                                                     <button
                                                         type="button"
-                                                        onClick={() => setAbnormalPhotoUrl(null)}
-                                                        className="absolute top-1.5 right-1.5 p-1 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-md transition-colors cursor-pointer"
-                                                        title="移除重拍"
+                                                        onClick={() => setInspectingTags(prev => prev.filter((_, i) => i !== idx))}
+                                                        className="ml-1.5 p-0.5 rounded-full hover:bg-blue-200 text-blue-400 hover:text-blue-600 transition-colors cursor-pointer"
                                                     >
-                                                        <X className="w-3.5 h-3.5" />
+                                                        <X className="w-3 h-3" />
                                                     </button>
-                                                    <div className="absolute bottom-0 inset-x-0 bg-emerald-600/90 text-white text-[10px] font-bold text-center py-0.5">
-                                                        ✓ 已拍照
-                                                    </div>
-                                                </div>
-                                            ) : (
-                                                <label className={`flex-1 min-h-[104px] p-2 border-2 border-dashed border-red-300 hover:border-red-500 bg-white hover:bg-red-50/60 text-red-600 rounded-xl flex flex-col items-center justify-center gap-1.5 text-center transition-all cursor-pointer ${isUploadingAbnormalPhoto ? 'opacity-60 pointer-events-none' : ''}`}>
-                                                    {isUploadingAbnormalPhoto ? (
-                                                        <>
-                                                            <div className="w-5 h-5 border-2 border-red-600 border-t-transparent rounded-full animate-spin" />
-                                                            <span className="text-[11px] font-extrabold">上傳中...</span>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center">
-                                                                <Camera className="w-4 h-4 text-red-600" />
-                                                            </div>
-                                                            <span className="text-[11px] font-extrabold leading-tight">點擊拍攝<br />或上傳照片</span>
-                                                        </>
-                                                    )}
-                                                    <input
-                                                        type="file"
-                                                        accept="image/*"
-                                                        onChange={handleAbnormalPhotoUpload}
-                                                        className="hidden"
-                                                        disabled={isUploadingAbnormalPhoto}
-                                                    />
-                                                </label>
+                                                </span>
+                                            ))}
+                                            {inspectingTags.length === 0 && !showTagInput && (
+                                                <span className="text-xs text-slate-400 italic">{t('noTags')}</span>
                                             )}
                                         </div>
+                                        {showTagInput && (
+                                            <div className="relative animate-in slide-in-from-top-2 duration-200">
+                                                <input
+                                                    type="text"
+                                                    value={tagInput}
+                                                    autoFocus
+                                                    onChange={(e) => setTagInput(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            e.preventDefault();
+                                                            handleAddTag();
+                                                        }
+                                                        if (e.key === 'Escape') {
+                                                            setShowTagInput(false);
+                                                        }
+                                                    }}
+                                                    onBlur={() => {
+                                                        if (tagInput.trim()) {
+                                                            handleAddTag();
+                                                        }
+                                                    }}
+                                                    placeholder={t('addTagPlaceholder')}
+                                                    className="w-full text-sm p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-xs"
+                                                />
+                                                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
+                                                    <span className="text-[10px] font-bold text-slate-300">{t('enterToSubmit')}</span>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
-                                </div>
-                            ) : (
-                                <div className="space-y-2">
-                                    <label className="block text-sm font-bold text-slate-700">{t('notes')}</label>
-                                    <textarea
-                                        value={notes}
-                                        onChange={(e) => setNotes(e.target.value)}
-                                        rows={3}
-                                        className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 resize-none text-slate-900"
-                                        placeholder="填寫檢查備註..."
-                                    />
-                                </div>
-                            )}
-                        </div>
 
-                        {/* Modal Footer */}
-                        <div className="p-4 border-t border-slate-100 bg-slate-50 rounded-b-2xl space-y-2.5">
-                            {/* Sticky Bottom Reminder Banner when Abnormal & Incomplete */}
-                            {determineStatus() === InspectionStatus.Abnormal &&
-                                (!notes.trim() || !abnormalPhotoUrl) && (
+                                    {currentEquipment.photoUrl && (
+                                        <div className="shrink-0 flex flex-col items-center">
+                                            <div
+                                                onClick={() => setPreviewPhotoUrl(currentEquipment.photoUrl!)}
+                                                className="relative group cursor-pointer w-20 h-20 rounded-xl overflow-hidden border-2 border-slate-200 hover:border-blue-500 shadow-sm transition-all bg-slate-100"
+                                                title="點擊放大查看設備照片"
+                                            >
+                                                <img
+                                                    src={currentEquipment.photoUrl}
+                                                    alt={currentEquipment.name}
+                                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                                />
+                                                <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-xs font-bold gap-1">
+                                                    <Eye className="w-4 h-4 text-white" />
+                                                </div>
+                                            </div>
+                                            <span className="text-[10px] text-slate-400 mt-1 font-medium">點選放大</span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Check Items Cards */}
+                                <div className="space-y-3.5">
+                                    <label className="text-xs font-bold text-slate-500 uppercase flex items-center">
+                                        <ClipboardCheck className="w-4 h-4 mr-1.5" /> {t('checkItemsList')}
+                                    </label>
+                                    {currentEquipment.checkItems.map(ci => {
+                                        const val = checkResults[ci.id];
+                                        const isNum = ci.inputType === 'number';
+
+                                        let hint = '';
+                                        if (isNum && ci.thresholdMode) {
+                                            if (ci.thresholdMode === 'range') hint = `${ci.val1} ~ ${ci.val2}`;
+                                            else if (ci.thresholdMode === 'gt') hint = `> ${ci.val1}`;
+                                            else if (ci.thresholdMode === 'gte') hint = `≥ ${ci.val1}`;
+                                            else if (ci.thresholdMode === 'lt') hint = `< ${ci.val1}`;
+                                            else if (ci.thresholdMode === 'lte') hint = `≤ ${ci.val1}`;
+                                            if (ci.unit) hint += ` ${ci.unit}`;
+                                        }
+
+                                        let itemFailed = false;
+                                        if (isNum) {
+                                            const num = parseFloat(String(val));
+                                            if (val !== undefined && val !== '' && !Number.isNaN(num) && ci.thresholdMode) {
+                                                if (ci.thresholdMode === 'range' && (num < (ci.val1 || 0) || num > (ci.val2 || 0))) itemFailed = true;
+                                                else if (ci.thresholdMode === 'gt' && num <= (ci.val1 || 0)) itemFailed = true;
+                                                else if (ci.thresholdMode === 'gte' && num < (ci.val1 || 0)) itemFailed = true;
+                                                else if (ci.thresholdMode === 'lt' && num >= (ci.val1 || 0)) itemFailed = true;
+                                                else if (ci.thresholdMode === 'lte' && num > (ci.val1 || 0)) itemFailed = true;
+                                            }
+                                        } else if (val === false) {
+                                            itemFailed = true;
+                                        }
+
+                                        return (
+                                            <div
+                                                key={ci.id}
+                                                className={`p-4 border rounded-xl bg-white transition-all ${
+                                                    itemFailed
+                                                        ? 'border-red-300 bg-red-50/20 shadow-xs'
+                                                        : 'border-slate-200 hover:border-blue-300'
+                                                }`}
+                                            >
+                                                <div className="flex items-center justify-between gap-2 mb-3">
+                                                    <span className="font-bold text-slate-700 text-sm sm:text-[15px]">{ci.name}</span>
+                                                    {hint && (
+                                                        <span className="text-xs text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded border border-slate-200 shrink-0">
+                                                            {hint}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                {isNum ? (
+                                                    <div className="space-y-2">
+                                                        {(ci.val1 !== undefined || ci.val2 !== undefined) && (
+                                                            <div className="bg-blue-50 border border-blue-200 rounded-lg p-2 flex items-center gap-2">
+                                                                <Gauge className="w-4 h-4 text-blue-600 shrink-0" />
+                                                                <div className="text-xs text-blue-700 font-medium">
+                                                                    <span className="font-bold">{t('specRange')}</span>
+                                                                    {ci.thresholdMode === 'range' && ci.val1 !== undefined && ci.val2 !== undefined && (
+                                                                        <span>{ci.val1} ~ {ci.val2} {ci.unit || ''}</span>
+                                                                    )}
+                                                                    {ci.thresholdMode === 'gte' && ci.val1 !== undefined && (
+                                                                        <span>≥ {ci.val1} {ci.unit || ''}</span>
+                                                                    )}
+                                                                    {ci.thresholdMode === 'gt' && ci.val1 !== undefined && (
+                                                                        <span>&gt; {ci.val1} {ci.unit || ''}</span>
+                                                                    )}
+                                                                    {ci.thresholdMode === 'lte' && ci.val1 !== undefined && (
+                                                                        <span>≤ {ci.val1} {ci.unit || ''}</span>
+                                                                    )}
+                                                                    {ci.thresholdMode === 'lt' && ci.val1 !== undefined && (
+                                                                        <span>&lt; {ci.val1} {ci.unit || ''}</span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        )}
+
+                                                        <div className="relative">
+                                                            <input
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={val === undefined ? '' : val}
+                                                                onChange={(e) => handleCheckItemChange(ci.id, e.target.value)}
+                                                                placeholder="輸入數值"
+                                                                className={`w-full p-2.5 pr-14 bg-slate-50 border rounded-lg text-sm text-slate-900 focus:outline-none transition-colors ${
+                                                                    itemFailed
+                                                                        ? 'border-red-400 focus:border-red-500 bg-red-50/30'
+                                                                        : 'border-slate-200 focus:border-blue-500 focus:bg-white'
+                                                                }`}
+                                                            />
+                                                            {ci.unit && (
+                                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-bold pointer-events-none">
+                                                                    {ci.unit}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <div className="flex bg-slate-100 p-1 rounded-lg">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleCheckItemChange(ci.id, true)}
+                                                            className={`flex-1 py-2 text-sm font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                                                                val !== false
+                                                                    ? 'bg-white text-green-700 shadow ring-1 ring-green-200'
+                                                                    : 'text-slate-500 hover:bg-slate-200/70'
+                                                            }`}
+                                                        >
+                                                            <CheckCircle className="w-4 h-4" /> 正常
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleCheckItemChange(ci.id, false)}
+                                                            className={`flex-1 py-2 text-sm font-bold rounded-md transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                                                                val === false
+                                                                    ? 'bg-white text-red-700 shadow ring-1 ring-red-200'
+                                                                    : 'text-slate-500 hover:bg-slate-200/70'
+                                                            }`}
+                                                        >
+                                                            <AlertTriangle className="w-4 h-4" /> 異常
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                {/* Notes & Abnormal Photo */}
+                                {isFormAbnormal ? (
+                                    <div
+                                        ref={abnormalSectionRef}
+                                        className="p-3.5 bg-red-50/70 border-2 border-red-200 rounded-2xl space-y-2.5 animate-in fade-in duration-200"
+                                    >
+                                        <div className="flex items-center justify-between">
+                                            <span className="text-xs font-extrabold text-red-700 flex items-center gap-1.5">
+                                                <AlertTriangle className="w-4 h-4 text-red-600" />
+                                                異常回報專區（說明與照片皆為必填）
+                                            </span>
+                                        </div>
+
+                                        <div className="flex gap-3 items-stretch">
+                                            <div className="flex-1 flex flex-col">
+                                                <label className="text-[11px] font-extrabold text-slate-700 mb-1 flex items-center">
+                                                    <FileText className="w-3.5 h-3.5 mr-1 text-red-600" />
+                                                    異常說明 <span className="text-red-600 ml-0.5">*</span>
+                                                </label>
+                                                <textarea
+                                                    value={notes}
+                                                    onChange={(e) => setNotes(e.target.value)}
+                                                    placeholder="請詳細描述異常原因..."
+                                                    className={`w-full flex-1 p-2.5 border rounded-xl text-sm focus:outline-none min-h-[104px] resize-none transition-colors text-slate-900 bg-white ${
+                                                        !notes.trim()
+                                                            ? 'border-red-300 focus:border-red-500 placeholder:text-red-300'
+                                                            : 'border-emerald-300 focus:border-emerald-500'
+                                                    }`}
+                                                />
+                                            </div>
+
+                                            <div className="w-32 sm:w-36 shrink-0 flex flex-col">
+                                                <label className="text-[11px] font-extrabold text-slate-700 mb-1 flex items-center">
+                                                    <Camera className="w-3.5 h-3.5 mr-1 text-red-600" />
+                                                    異常照片 <span className="text-red-600 ml-0.5">*</span>
+                                                </label>
+
+                                                {abnormalPhotoUrl ? (
+                                                    <div className="relative flex-1 min-h-[104px] rounded-xl overflow-hidden border-2 border-emerald-400 bg-white shadow-xs group">
+                                                        <img
+                                                            src={abnormalPhotoUrl}
+                                                            alt="異常現場照片"
+                                                            onClick={() => setPreviewPhotoUrl(abnormalPhotoUrl)}
+                                                            className="w-full h-[104px] object-cover cursor-pointer hover:opacity-90 transition-opacity"
+                                                            title="點擊放大檢視"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setAbnormalPhotoUrl(null)}
+                                                            className="absolute top-1.5 right-1.5 p-1 bg-red-600 hover:bg-red-700 text-white rounded-full shadow-md transition-colors cursor-pointer"
+                                                            title="移除重拍"
+                                                        >
+                                                            <X className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <div className="absolute bottom-0 inset-x-0 bg-emerald-600/90 text-white text-[10px] font-bold text-center py-0.5">
+                                                            ✓ 已拍照
+                                                        </div>
+                                                    </div>
+                                                ) : (
+                                                    <label className={`flex-1 min-h-[104px] p-2 border-2 border-dashed border-red-300 hover:border-red-500 bg-white hover:bg-red-50/60 text-red-600 rounded-xl flex flex-col items-center justify-center gap-1.5 text-center transition-all cursor-pointer ${isUploadingAbnormalPhoto ? 'opacity-60 pointer-events-none' : ''}`}>
+                                                        {isUploadingAbnormalPhoto ? (
+                                                            <>
+                                                                <div className="w-5 h-5 border-2 border-red-600 border-t-transparent rounded-full animate-spin" />
+                                                                <span className="text-[11px] font-extrabold">上傳中...</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center">
+                                                                    <Camera className="w-4 h-4 text-red-600" />
+                                                                </div>
+                                                                <span className="text-[11px] font-extrabold leading-tight">點擊拍攝<br />或上傳照片</span>
+                                                            </>
+                                                        )}
+                                                        <input
+                                                            type="file"
+                                                            accept="image/*"
+                                                            onChange={handleAbnormalPhotoUpload}
+                                                            className="hidden"
+                                                            disabled={isUploadingAbnormalPhoto}
+                                                        />
+                                                    </label>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-bold text-slate-500 uppercase flex items-center">
+                                            <FileText className="w-4 h-4 mr-1.5" />
+                                            備註 (選填)
+                                        </label>
+                                        <textarea
+                                            value={notes}
+                                            onChange={(e) => setNotes(e.target.value)}
+                                            placeholder="備註 (選填)"
+                                            className="w-full p-3 border border-slate-200 focus:border-blue-500 rounded-xl text-sm focus:outline-none min-h-[72px] transition-colors text-slate-900"
+                                        />
+                                    </div>
+                                )}
+
+                                {missingNumericItems.length > 0 && (
+                                    <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl flex items-start gap-2">
+                                        <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                                        <div>
+                                            <p className="text-xs font-bold text-amber-700">請填寫所有數值項目</p>
+                                            <p className="text-[10px] text-amber-600">尚有 {missingNumericItems.length} 個數值欄位未填寫</p>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Modal Footer */}
+                            <div className="p-4 border-t border-slate-100 bg-slate-50 rounded-b-2xl space-y-2.5 shrink-0">
+                                {isFormAbnormal && (!notes.trim() || !abnormalPhotoUrl) && (
                                     <button
                                         type="button"
                                         onClick={() => abnormalSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
@@ -2124,35 +2216,43 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                     </button>
                                 )}
 
-                            <button
-                                onClick={handleSubmit}
-                                disabled={
-                                    isSubmitting ||
-                                    isUploadingAbnormalPhoto ||
-                                    (determineStatus() === InspectionStatus.Abnormal && (!notes.trim() || !abnormalPhotoUrl)) ||
-                                    currentEquipment.checkItems.some(item =>
-                                        item.inputType === 'number' &&
-                                        (checkResults[item.id] === undefined || checkResults[item.id] === '')
-                                    )
-                                }
-                                className="w-full py-3 bg-slate-700 text-white font-bold rounded-xl hover:bg-slate-800 active:scale-[0.98] transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                            >
-                                {isSubmitting ? (
-                                    <>
-                                        <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                        提交中...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Save className="w-5 h-5" />
-                                        完成檢查
-                                    </>
-                                )}
-                            </button>
+                                <div className="flex gap-3">
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setCurrentEquipment(null);
+                                            setSelectedMarker(null);
+                                        }}
+                                        className="flex-1 py-3 text-slate-600 font-bold hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                                    >
+                                        取消
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleSubmit}
+                                        disabled={
+                                            isSubmitting ||
+                                            isUploadingAbnormalPhoto ||
+                                            (isFormAbnormal && (!notes.trim() || !abnormalPhotoUrl)) ||
+                                            missingNumericItems.length > 0
+                                        }
+                                        className="flex-1 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-lg hover:shadow-blue-200 active:scale-95 flex items-center justify-center gap-2 cursor-pointer"
+                                    >
+                                        {isSubmitting ? (
+                                            <>
+                                                <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
+                                                <span>儲存中...</span>
+                                            </>
+                                        ) : (
+                                            isFormAbnormal ? '確認異常並送出' : '完成檢查'
+                                        )}
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
             {/* Toast Notification */}
             {toastMsg && (
                 <div className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-[60] animate-in fade-in slide-in-from-bottom-5 duration-300 w-max">

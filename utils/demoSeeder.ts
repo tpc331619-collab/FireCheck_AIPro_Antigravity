@@ -74,6 +74,39 @@ const DEFAULT_HYDRANT_CHECKS: CustomCheckItem[] = [
     { id: 'chk_valve', name: '制水閥開關靈活無漏水', category: 'performance', inputType: 'boolean' },
 ];
 
+const DEFAULT_CO2_CHECKS: CustomCheckItem[] = [
+    { id: 'chk_co2_body', name: '鋼瓶外觀無鏽蝕變形', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_co2_pin', name: '安全插梢與封條完整', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_co2_horn', name: '喇叭噴管及軟管無龜裂損壞', category: 'visual', inputType: 'boolean' },
+];
+
+const DEFAULT_EMERGENCY_LIGHT_CHECKS: CustomCheckItem[] = [
+    { id: 'chk_el_body', name: '燈具外殼及燈罩完整無破損', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_el_charge', name: '電源指示燈及充電狀態正常', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_el_test', name: '測試開關／拔除插頭緊急點亮正常', category: 'performance', inputType: 'boolean' },
+];
+
+const DEFAULT_EXIT_SIGN_CHECKS: CustomCheckItem[] = [
+    { id: 'chk_ex_panel', name: '標示面板清晰無破損或遮蔽', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_ex_light', name: '常亮光源及緊急電源切換正常', category: 'performance', inputType: 'boolean' },
+    { id: 'chk_ex_mount', name: '燈具固定架穩固無鬆脫', category: 'visual', inputType: 'boolean' },
+];
+
+const DEFAULT_ALARM_CHECKS: CustomCheckItem[] = [
+    { id: 'chk_al_power', name: '受信總機電源及警戒燈號正常', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_al_detector', name: '探測器及手動報警機外觀完整無遮蔽', category: 'visual', inputType: 'boolean' },
+    { id: 'chk_al_bell', name: '地區音響及火警警鈴作動正常', category: 'performance', inputType: 'boolean' },
+];
+
+function getDemoCheckItemsByName(name: string): CustomCheckItem[] {
+    if (name === '室內消防栓') return DEFAULT_HYDRANT_CHECKS;
+    if (name === '二氧化碳滅火器') return DEFAULT_CO2_CHECKS;
+    if (name === '緊急照明燈') return DEFAULT_EMERGENCY_LIGHT_CHECKS;
+    if (name === '出口標示燈') return DEFAULT_EXIT_SIGN_CHECKS;
+    if (name === '火警自動警報設備') return DEFAULT_ALARM_CHECKS;
+    return DEFAULT_EXTINGUISHER_CHECKS;
+}
+
 async function deleteCollectionByOrg(collectionName: string, orgId: string): Promise<void> {
     if (!db || orgId !== DEMO_ORG_ID) return;
     const snap = await getDocs(query(collection(db, collectionName), where('organizationId', '==', orgId)));
@@ -296,7 +329,7 @@ export async function resetDemoSandbox(
             equipmentCategory: spec.category,
             equipmentType: spec.name,
             lastInspectedDate: now - spec.daysAgo * DAY,
-            checkItems: spec.name === '室內消防栓' ? DEFAULT_HYDRANT_CHECKS : DEFAULT_EXTINGUISHER_CHECKS,
+            checkItems: getDemoCheckItemsByName(spec.name),
             photoUrl: buildDemoPhotoSvg(`${spec.name} (${spec.barcode})`, '#3b82f6'),
             tags: spec.tags || [],
             createdAt: now - 60 * DAY,
