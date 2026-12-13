@@ -168,7 +168,7 @@ export const formatLifespan = (endDateStr: string, t: (key: string) => string, f
 
     const parts = [];
     if (years > 0) parts.push(`${years}${t('yearShort') || '年'}`);
-    if (months > 0 || (years > 0 && days > 0)) parts.push(`${months}${t('monthShort') || '個月'}`);
+    if (months > 0) parts.push(`${months}${t('monthShort') || '個月'}`);
     if (days > 0 || (years === 0 && months === 0)) parts.push(`${days}${t('dayShort') || '天'}`);
 
     // Fallback for 0 days

@@ -535,6 +535,14 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [healthIndicators, setHealthIndicators] = useState<HealthIndicator[]>([]);
     const [editingHealthIndicator, setEditingHealthIndicator] = useState<HealthIndicator | null>(null);
     const [expandedHealthIds, setExpandedHealthIds] = useState<Set<string>>(new Set());
+    const healthModalContentRef = useRef<HTMLDivElement>(null);
+
+    // 開啟新增或編輯效期表單時，自動將彈窗平滑捲回頂部方便操作
+    useEffect(() => {
+        if (editingHealthIndicator && healthModalContentRef.current) {
+            healthModalContentRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    }, [editingHealthIndicator?.id, !!editingHealthIndicator]);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isGuestShareModalOpen, setIsGuestShareModalOpen] = useState(false);
     const [isEquipmentLocatorOpen, setIsEquipmentLocatorOpen] = useState(false);
@@ -3378,7 +3386,68 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                     {/* Health Modal */}
                     {
-                        isHealthModalOpen && (
+                        isHealthModalOpen && (() => {
+                            const canEditHealth = !user.isGuest && (isAdmin || systemSettings?.allowInspectorEditHealth !== false);
+                            const canDeleteHealth = !user.isGuest && (isAdmin || systemSettings?.allowInspectorDeleteHealth !== false);
+                            const todayStart = new Date();
+                            todayStart.setHours(0, 0, 0, 0);
+                            const todayYMD = `${todayStart.getFullYear()}-${String(todayStart.getMonth() + 1).padStart(2, '0')}-${String(todayStart.getDate()).padStart(2, '0')}`;
+
+                            const enrichedHealthIndicators = healthIndicators
+                                .map((indicator) => {
+                                    const end = new Date(indicator.endDate);
+                                    end.setHours(0, 0, 0, 0);
+                                    const diffMs = end.getTime() - todayStart.getTime();
+                                    const remainingDays = isNaN(diffMs) ? 0 : Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+                                    const tier: 'EXPIRED' | 'WARNING' | 'SAFE' =
+                                        remainingDays < 0 ? 'EXPIRED' : remainingDays <= 90 ? 'WARNING' : 'SAFE';
+
+                                    let remainingPct = tier === 'EXPIRED' ? 0 : Math.min(100, Math.max(4, Math.round((remainingDays / 1095) * 100)));
+                                    if (indicator.startDate) {
+                                        const start = new Date(indicator.startDate);
+                                        start.setHours(0, 0, 0, 0);
+                                        const totalMs = end.getTime() - start.getTime();
+                                        if (!isNaN(totalMs) && totalMs > 0) {
+                                            remainingPct = Math.min(100, Math.max(0, Math.round((diffMs / totalMs) * 100)));
+                                        }
+                                    }
+
+                                    return { indicator, remainingDays, tier, remainingPct };
+                                })
+                                .sort((a, b) => a.remainingDays - b.remainingDays);
+
+                            const expiredCount = enrichedHealthIndicators.filter(x => x.tier === 'EXPIRED').length;
+                            const warningCount = enrichedHealthIndicators.filter(x => x.tier === 'WARNING').length;
+                            const safeCount = enrichedHealthIndicators.filter(x => x.tier === 'SAFE').length;
+
+                            const buildingSuggestions = Array.from(
+                                new Set([
+                                    ...equipment.map(e => e.buildingName).filter(Boolean),
+                                    ...healthIndicators.map(h => h.buildingName).filter(Boolean)
+                                ])
+                            );
+                            const equipNameSuggestions = Array.from(
+                                new Set([
+                                    ...equipment.map(e => e.name).filter(Boolean),
+                                    ...healthIndicators.map(h => h.equipmentName).filter(Boolean)
+                                ])
+                            );
+
+                            const applyPresetYears = (yearsToAdd: number) => {
+                                const baseStr = editingHealthIndicator?.startDate || todayYMD;
+                                const base = new Date(baseStr);
+                                if (isNaN(base.getTime())) return;
+                                const nextEnd = new Date(base);
+                                nextEnd.setFullYear(nextEnd.getFullYear() + yearsToAdd);
+                                const endStr = `${nextEnd.getFullYear()}-${String(nextEnd.getMonth() + 1).padStart(2, '0')}-${String(nextEnd.getDate()).padStart(2, '0')}`;
+                                setEditingHealthIndicator(prev => ({
+                                    ...prev!,
+                                    startDate: baseStr,
+                                    endDate: endStr
+                                }));
+                            };
+
+                            return (
                             <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
                                 <div className="bg-slate-50 border border-slate-300 rounded-xl w-full max-w-lg shadow-2xl overflow-hidden transform transition-all scale-100 flex flex-col max-h-[85vh]">
                                     {/* Header */}
@@ -3395,10 +3464,27 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     </div>
 
                                     {/* Content */}
-                                    <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
-                                        <div className="space-y-6">
-                                            <div className="flex justify-between items-center mb-4">
-                                                <h4 className="font-bold text-slate-700">{t('indicatorList')}</h4>
+                                    <div ref={healthModalContentRef} className="p-5 sm:p-6 overflow-y-auto custom-scrollbar flex-1">
+                                        <div className="space-y-5">
+                                            <div className="flex flex-wrap justify-between items-center gap-2">
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <h4 className="font-bold text-slate-700 mr-1">{t('indicatorList')}</h4>
+                                                    {expiredCount > 0 && (
+                                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-red-50 text-red-600 border border-red-200">
+                                                            逾期 {expiredCount}
+                                                        </span>
+                                                    )}
+                                                    {warningCount > 0 && (
+                                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-amber-50 text-amber-700 border border-amber-300">
+                                                            即將到期 {warningCount}
+                                                        </span>
+                                                    )}
+                                                    {safeCount > 0 && (
+                                                        <span className="px-2 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                            正常 {safeCount}
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 <div className="flex items-center gap-2">
                                                     {healthIndicators.length > 0 && (
                                                         <button
@@ -3410,22 +3496,35 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                     setExpandedHealthIds(new Set(healthIndicators.map(i => i.id)));
                                                                 }
                                                             }}
-                                                            className="px-2.5 py-1 text-xs font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-all border border-slate-200"
+                                                            className="px-2.5 py-1 text-xs font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-100 bg-white rounded-lg transition-all border border-slate-200 cursor-pointer"
                                                         >
                                                             {expandedHealthIds.size === healthIndicators.length ? '全部閉合' : '全部展開'}
                                                         </button>
                                                     )}
-                                                    <button
-                                                        onClick={() => setEditingHealthIndicator({} as HealthIndicator)}
-                                                        className="px-3.5 py-1.5 bg-red-600 text-white rounded-xl text-xs md:text-sm font-bold hover:bg-red-700 transition-colors flex items-center gap-1 shadow-sm shadow-red-200"
-                                                    >
-                                                        <Plus className="w-4 h-4" /> {t('addIndicator')}
-                                                    </button>
+                                                    {canEditHealth && (
+                                                        <button
+                                                            onClick={() => setEditingHealthIndicator({ startDate: todayYMD } as HealthIndicator)}
+                                                            className="px-3.5 py-1.5 bg-red-600 text-white rounded-xl text-xs md:text-sm font-bold hover:bg-red-700 transition-colors flex items-center gap-1 shadow-sm shadow-red-200 cursor-pointer"
+                                                        >
+                                                            <Plus className="w-4 h-4" /> {t('addIndicator')}
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </div>
 
                                             {editingHealthIndicator && (
-                                                <div className="bg-white p-5 md:p-6 rounded-3xl border border-slate-200 shadow-xl mb-6 animate-in fade-in slide-in-from-top-2 relative space-y-4">
+                                                <div className="bg-white p-5 md:p-6 rounded-3xl border border-slate-200 shadow-xl mb-4 animate-in fade-in slide-in-from-top-2 relative space-y-4">
+                                                    <datalist id="health-building-suggestions">
+                                                        {buildingSuggestions.map((b) => (
+                                                            <option key={b} value={b} />
+                                                        ))}
+                                                    </datalist>
+                                                    <datalist id="health-equip-suggestions">
+                                                        {equipNameSuggestions.map((n) => (
+                                                            <option key={n} value={n} />
+                                                        ))}
+                                                    </datalist>
+
                                                     {/* Header */}
                                                     <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                                                         <h5 className="font-bold text-slate-800 flex items-center gap-2 text-base">
@@ -3452,6 +3551,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 </label>
                                                                 <input
                                                                     type="text"
+                                                                    list="health-building-suggestions"
                                                                     value={editingHealthIndicator.buildingName || ''}
                                                                     onChange={e => setEditingHealthIndicator(prev => ({ ...prev!, buildingName: e.target.value }))}
                                                                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-bold text-slate-700 text-sm"
@@ -3465,6 +3565,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 </label>
                                                                 <input
                                                                     type="text"
+                                                                    list="health-equip-suggestions"
                                                                     value={editingHealthIndicator.equipmentName || ''}
                                                                     onChange={e => setEditingHealthIndicator(prev => ({ ...prev!, equipmentName: e.target.value }))}
                                                                     className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-bold text-slate-700 text-sm"
@@ -3484,10 +3585,25 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 />
                                                             </div>
                                                             <div className="space-y-1">
-                                                                <label className="text-xs font-bold text-slate-600 flex items-center gap-1">
-                                                                    <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                                                                    {t('validityEndDate')}（到期日）
-                                                                </label>
+                                                                <div className="flex items-center justify-between gap-1 flex-wrap">
+                                                                    <label className="text-xs font-bold text-slate-600 flex items-center gap-1">
+                                                                        <Calendar className="w-3.5 h-3.5 text-rose-500" />
+                                                                        {t('validityEndDate')}（到期日）
+                                                                    </label>
+                                                                    <div className="flex items-center gap-1">
+                                                                        {[1, 3, 5, 10].map((yr) => (
+                                                                            <button
+                                                                                key={yr}
+                                                                                type="button"
+                                                                                onClick={() => applyPresetYears(yr)}
+                                                                                className="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors cursor-pointer"
+                                                                                title={`從起始日往後自動推算 ${yr} 年`}
+                                                                            >
+                                                                                +{yr}年
+                                                                            </button>
+                                                                        ))}
+                                                                    </div>
+                                                                </div>
                                                                 <input
                                                                     type="date"
                                                                     value={editingHealthIndicator.endDate || ''}
@@ -3530,15 +3646,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                     {/* 設為今日按鈕 */}
                                                                     <button
                                                                         type="button"
-                                                                        onClick={() => {
-                                                                            const today = new Date();
-                                                                            const y = today.getFullYear();
-                                                                            const m = String(today.getMonth() + 1).padStart(2, '0');
-                                                                            const d = String(today.getDate()).padStart(2, '0');
-                                                                            const todayStr = `${y}-${m}-${d}`;
-                                                                            handleApplyReplacementCycle(todayStr);
-                                                                        }}
-                                                                        className="px-3 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all flex items-center gap-1 shadow-sm shrink-0"
+                                                                        onClick={() => handleApplyReplacementCycle(todayYMD)}
+                                                                        className="px-3 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 active:scale-95 transition-all flex items-center gap-1 shadow-sm shrink-0 cursor-pointer"
                                                                     >
                                                                         <Calendar className="w-3.5 h-3.5" /> 設為今日
                                                                     </button>
@@ -3548,7 +3657,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => setEditingHealthIndicator(prev => ({ ...prev!, replacementDate: '' }))}
-                                                                            className="px-2.5 py-2 text-slate-400 hover:text-slate-600 text-xs font-semibold hover:bg-slate-100 rounded-xl transition-all shrink-0"
+                                                                            className="px-2.5 py-2 text-slate-400 hover:text-slate-600 text-xs font-semibold hover:bg-slate-100 rounded-xl transition-all shrink-0 cursor-pointer"
                                                                         >
                                                                             清除
                                                                         </button>
@@ -3564,7 +3673,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => handleApplyReplacementCycle()}
-                                                                            className="text-[11px] underline font-bold text-emerald-700 hover:text-emerald-900 shrink-0"
+                                                                            className="text-[11px] underline font-bold text-emerald-700 hover:text-emerald-900 shrink-0 cursor-pointer"
                                                                         >
                                                                             重新推算起訖
                                                                         </button>
@@ -3579,7 +3688,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                         <button
                                                             type="button"
                                                             onClick={() => setEditingHealthIndicator(null)}
-                                                            className="px-4 py-2 text-slate-500 hover:bg-slate-100 rounded-xl font-bold transition-colors text-sm"
+                                                            className="px-4 py-2 text-slate-500 hover:bg-slate-100 rounded-xl font-bold transition-colors text-sm cursor-pointer"
                                                         >
                                                             {t('cancel')}
                                                         </button>
@@ -3592,7 +3701,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 }
                                                                 handleSaveHealthIndicator();
                                                             }}
-                                                            className="px-6 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-md shadow-emerald-200 text-sm flex items-center gap-1.5"
+                                                            className="px-6 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 active:scale-95 transition-all shadow-md shadow-emerald-200 text-sm flex items-center gap-1.5 cursor-pointer"
                                                         >
                                                             <Save className="w-4 h-4" /> {t('saveSettings')}
                                                         </button>
@@ -3600,20 +3709,17 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                 </div>
                                             )}
 
-                                            {/* List View */}
+                                            {/* List View（自動依緊急程度由近到遠排序：已逾期 ➔ 90天內即將到期 ➔ 效期正常） */}
                                             <div className="space-y-3">
-                                                {healthIndicators.length === 0 ? (
+                                                {enrichedHealthIndicators.length === 0 ? (
                                                     <div className="text-center py-8 text-slate-400 bg-slate-50 rounded-xl border border-slate-200 border-dashed">
                                                         {t('noHealthIndicators')}
                                                     </div>
                                                 ) : (
-                                                    <div className="space-y-4">
-
-                                                        {healthIndicators.map((indicator, index) => {
-                                                            const endDate = new Date(indicator.endDate);
-                                                            const remainingDaysValue = endDate.getTime() - new Date().getTime();
-                                                            const remainingDays = isNaN(remainingDaysValue) ? 0 : Math.ceil(remainingDaysValue / (1000 * 60 * 60 * 24));
-                                                            const isExpired = remainingDays < 0;
+                                                    <div className="space-y-3">
+                                                        {enrichedHealthIndicators.map(({ indicator, remainingDays, tier, remainingPct }, index) => {
+                                                            const isExpired = tier === 'EXPIRED';
+                                                            const isWarning = tier === 'WARNING';
 
                                                             const cycleFormatted = formatLifespan(indicator.endDate, t, indicator.startDate);
                                                             const remainingFormatted = formatLifespan(indicator.endDate, t);
@@ -3631,22 +3737,48 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 });
                                                             };
 
+                                                            const cardBorderClass = isExpanded
+                                                                ? isExpired
+                                                                    ? 'border-red-300 ring-2 ring-red-100'
+                                                                    : isWarning
+                                                                        ? 'border-amber-300 ring-2 ring-amber-100'
+                                                                        : 'border-emerald-300 ring-2 ring-emerald-100/70'
+                                                                : isExpired
+                                                                    ? 'border-red-200 hover:border-red-300'
+                                                                    : isWarning
+                                                                        ? 'border-amber-300/90 hover:border-amber-400'
+                                                                        : 'border-slate-200 hover:border-slate-300';
+
+                                                            const badgeBgClass = isExpired
+                                                                ? 'bg-gradient-to-br from-red-500 to-rose-600'
+                                                                : isWarning
+                                                                    ? 'bg-gradient-to-br from-amber-500 to-orange-500'
+                                                                    : 'bg-gradient-to-br from-emerald-500 to-teal-600';
+
+                                                            const statusPillClass = isExpired
+                                                                ? 'bg-red-50 border border-red-300 text-red-600'
+                                                                : isWarning
+                                                                    ? 'bg-amber-50 border border-amber-300 text-amber-800'
+                                                                    : 'bg-emerald-50 border border-emerald-200 text-emerald-700';
+
+                                                            const progressBarColor = isExpired
+                                                                ? 'bg-red-500'
+                                                                : isWarning
+                                                                    ? 'bg-amber-500'
+                                                                    : 'bg-emerald-500';
+
                                                             return (
                                                                 <div
                                                                     key={indicator.id}
-                                                                    className={`bg-white rounded-2xl border transition-all duration-200 overflow-hidden shadow-sm hover:shadow ${isExpanded
-                                                                        ? 'border-blue-300 ring-2 ring-blue-100/50'
-                                                                        : 'border-slate-200 hover:border-slate-300'
-                                                                        }`}
+                                                                    className={`bg-white rounded-2xl border transition-all duration-200 overflow-hidden shadow-sm hover:shadow ${cardBorderClass}`}
                                                                 >
                                                                     {/* Summary Header (點擊整行展開/閉合) */}
                                                                     <div
                                                                         onClick={toggleExpand}
-                                                                        className="p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none hover:bg-slate-50/80 transition-colors"
+                                                                        className="p-3.5 flex items-center justify-between gap-2.5 cursor-pointer select-none hover:bg-slate-50/80 transition-colors"
                                                                     >
                                                                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                                                            <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-white font-black text-xs shadow-sm ${isExpired ? 'bg-gradient-to-br from-red-500 to-rose-600' : 'bg-gradient-to-br from-blue-500 to-cyan-500'
-                                                                                }`}>
+                                                                            <div className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-white font-black text-xs shadow-sm ${badgeBgClass}`}>
                                                                                 {index + 1}
                                                                             </div>
                                                                             <div className="flex items-baseline gap-1.5 min-w-0">
@@ -3660,84 +3792,99 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                             </div>
                                                                         </div>
 
-                                                                        {/* 右側：簡要狀態膠囊 + 折疊箭頭 */}
-                                                                        <div className="flex items-center gap-2 shrink-0">
-                                                                            <span className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${isExpired
-                                                                                ? 'bg-red-50 border border-red-300 text-red-600'
-                                                                                : 'bg-amber-50 border border-amber-300 text-amber-700'
-                                                                                }`}>
-                                                                                {isExpired ? '已過期' : remainingFormatted}
+                                                                        {/* 右側：三色預警膠囊 + 折疊箭頭 */}
+                                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                                            <span className={`px-2.5 py-1 rounded-lg text-xs font-extrabold transition-all inline-flex items-center gap-1.5 tabular-nums ${statusPillClass}`}>
+                                                                                {isWarning && (
+                                                                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                                                                                )}
+                                                                                {isExpired
+                                                                                    ? `逾期 ${Math.abs(remainingDays)} 天`
+                                                                                    : remainingDays === 0
+                                                                                        ? '今日到期'
+                                                                                        : `剩 ${remainingFormatted}`}
                                                                             </span>
 
-                                                                            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 transition-transform duration-200 ${isExpanded ? 'rotate-180 bg-blue-50 text-blue-600' : ''
-                                                                                }`}>
+                                                                            <div className={`w-6 h-6 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 transition-transform duration-200 ${isExpanded ? 'rotate-180 bg-slate-100 text-slate-700' : ''}`}>
                                                                                 <ChevronDown className="w-4 h-4" />
                                                                             </div>
                                                                         </div>
                                                                     </div>
 
-                                                                    {/* 展開之細節區塊 */}
+                                                                    {/* 展開之細節區塊（去除重複剩餘天數，改顯示壽命進度條＋清楚具名操作按鈕） */}
                                                                     {isExpanded && (
-                                                                        <div className="px-4 pb-4 pt-2 border-t border-slate-100 bg-gradient-to-br from-blue-50/30 via-white to-cyan-50/20 animate-in fade-in duration-200">
-                                                                            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                                                                                {/* Line 2: Stats */}
-                                                                                <div className="flex flex-wrap items-center gap-2">
-                                                                                    <div className="flex items-center gap-1.5 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
-                                                                                        <span className="text-[9px] text-blue-600 uppercase font-black tracking-wider leading-none">{t('lifespanCycle')}</span>
-                                                                                        <span className="text-xs font-bold text-blue-700">{cycleFormatted}</span>
-                                                                                    </div>
-                                                                                    <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-black transition-all ${isExpired ? 'bg-red-50 border border-red-300 text-red-600' : 'bg-amber-50 border border-amber-300 text-amber-700'}`}>
-                                                                                        <Clock className={`w-3.5 h-3.5 ${isExpired ? 'text-red-500' : 'text-amber-500'}`} />
-                                                                                        <span className="text-[9px] uppercase mr-0.5">{t('remainingDays')}</span>
-                                                                                        {remainingFormatted}
-                                                                                    </div>
-                                                                                    <div className="flex items-center gap-1.5 bg-slate-100/80 border border-slate-200 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600">
-                                                                                        <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                                                                                        <span>{indicator.startDate ? `${indicator.startDate} ~ ` : '到期日：'}{indicator.endDate}</span>
-                                                                                    </div>
+                                                                        <div className="px-4 pb-3.5 pt-2.5 border-t border-slate-100 bg-slate-50/50 animate-in fade-in duration-150 space-y-2.5">
+                                                                            {/* 效期壽命進度條 */}
+                                                                            <div className="space-y-1">
+                                                                                <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+                                                                                    <span>
+                                                                                        {indicator.startDate ? `效期區間：${indicator.startDate} ~ ${indicator.endDate}` : `到期日：${indicator.endDate}`}
+                                                                                    </span>
+                                                                                    <span className={`tabular-nums font-extrabold ${isExpired ? 'text-red-600' : isWarning ? 'text-amber-700' : 'text-emerald-700'}`}>
+                                                                                        {isExpired ? '效期已屆滿 (0%)' : `剩餘壽命 ${remainingPct}%`}
+                                                                                    </span>
+                                                                                </div>
+                                                                                <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
+                                                                                    <div
+                                                                                        className={`h-full rounded-full transition-all duration-300 ${progressBarColor}`}
+                                                                                        style={{ width: `${isExpired ? 100 : Math.max(4, remainingPct)}%` }}
+                                                                                    />
+                                                                                </div>
+                                                                            </div>
+
+                                                                            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                                                                <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 px-2.5 py-1 rounded-lg">
+                                                                                    <span className="text-[10px] text-slate-500 font-bold">{t('lifespanCycle')}：</span>
+                                                                                    <span className="text-xs font-extrabold text-slate-700">{cycleFormatted}</span>
                                                                                 </div>
 
-                                                                                {/* 操作按鈕 */}
-                                                                                <div className="flex items-center gap-1 border-l border-slate-200 pl-2 ml-1">
-                                                                                    {(isAdmin || systemSettings?.allowInspectorEditHealth !== false) && (
-                                                                                        <>
-                                                                                            <button
-                                                                                                onClick={(e) => {
-                                                                                                    e.stopPropagation();
-                                                                                                    handleViewHistory(indicator);
-                                                                                                }}
-                                                                                                className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all hover:scale-110 relative"
-                                                                                                title={t('viewHistory')}
-                                                                                            >
-                                                                                                <History className="w-4 h-4" />
-                                                                                                {historyCounts[indicator.id] > 0 && (
-                                                                                                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-gradient-to-br from-red-500 to-orange-500 rounded-full text-[9px] text-white flex items-center justify-center border-2 border-white font-black shadow-md">
-                                                                                                        {historyCounts[indicator.id]}
-                                                                                                    </span>
-                                                                                                )}
-                                                                                            </button>
-                                                                                            <button
-                                                                                                onClick={(e) => {
-                                                                                                    e.stopPropagation();
-                                                                                                    setEditingHealthIndicator(indicator);
-                                                                                                }}
-                                                                                                className="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-xl transition-all hover:scale-110"
-                                                                                                title={t('edit')}
-                                                                                            >
-                                                                                                <Edit2 className="w-4 h-4" />
-                                                                                            </button>
-                                                                                        </>
-                                                                                    )}
-                                                                                    {(isAdmin || systemSettings?.allowInspectorDeleteHealth !== false) && (
+                                                                                {/* 具名操作按鈕（突顯更換履歷亮點，手機與滑鼠皆好按） */}
+                                                                                <div className="flex items-center gap-1.5">
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        onClick={(e) => {
+                                                                                            e.stopPropagation();
+                                                                                            handleViewHistory(indicator);
+                                                                                        }}
+                                                                                        className="px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                                                                                        title={t('viewHistory')}
+                                                                                    >
+                                                                                        <History className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                                                                        <span>履歷</span>
+                                                                                        {historyCounts[indicator.id] > 0 && (
+                                                                                            <span className="px-1.5 py-0.2 bg-blue-600 text-white rounded-full text-[10px] font-black leading-tight tabular-nums">
+                                                                                                {historyCounts[indicator.id]}
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </button>
+
+                                                                                    {canEditHealth && (
                                                                                         <button
+                                                                                            type="button"
+                                                                                            onClick={(e) => {
+                                                                                                e.stopPropagation();
+                                                                                                setEditingHealthIndicator(indicator);
+                                                                                            }}
+                                                                                            className="px-2.5 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-all flex items-center gap-1 cursor-pointer"
+                                                                                            title={t('edit')}
+                                                                                        >
+                                                                                            <Edit2 className="w-3.5 h-3.5 shrink-0" />
+                                                                                            <span>更新/編輯</span>
+                                                                                        </button>
+                                                                                    )}
+
+                                                                                    {canDeleteHealth && (
+                                                                                        <button
+                                                                                            type="button"
                                                                                             onClick={(e) => {
                                                                                                 e.stopPropagation();
                                                                                                 handleDeleteHealthIndicator(indicator.id);
                                                                                             }}
-                                                                                            className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all hover:scale-110"
+                                                                                            className="px-2 py-1.5 text-xs font-bold text-slate-500 hover:text-red-600 bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 rounded-lg transition-all flex items-center gap-1 cursor-pointer"
                                                                                             title={t('delete')}
                                                                                         >
-                                                                                            <Trash2 className="w-4 h-4" />
+                                                                                            <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                                                                            <span>刪除</span>
                                                                                         </button>
                                                                                     )}
                                                                                 </div>
@@ -3758,7 +3905,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <div className="p-4 border-t border-slate-100 bg-slate-50 flex justify-end shrink-0">
                                             <button
                                                 onClick={() => setIsHealthModalOpen(false)}
-                                                className="px-6 py-2.5 bg-white text-slate-500 border border-slate-200 rounded-xl font-bold hover:text-slate-700 hover:border-slate-300 hover:bg-slate-50 active:scale-95 transition-all shadow-sm"
+                                                className="px-6 py-2.5 bg-white text-slate-500 border border-slate-200 rounded-xl font-bold hover:text-slate-700 hover:border-slate-300 hover:bg-slate-50 active:scale-95 transition-all shadow-sm cursor-pointer"
                                             >
                                                 {t('close')}
                                             </button>
@@ -3766,7 +3913,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     )}
                                 </div>
                             </div>
-                        )}
+                            );
+                        })()}
 
                     {/* History Modal */}
                     {viewingHistory && (

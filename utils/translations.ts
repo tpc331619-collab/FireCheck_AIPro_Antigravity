@@ -715,7 +715,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
 
     // Admin Dashboard
     adminDashboard: '管理員後台',
-    adminDashboardSubtitle: 'FireCheck Access Control',
+    adminDashboardSubtitle: 'FSIPPRO Access Control',
     userSearchPlaceholder: '搜尋用戶 Email 或顯示名稱...',
     user: '使用者',
     userManagement: '用戶管理',
@@ -1197,7 +1197,7 @@ export const translations: Record<LanguageCode, Record<string, string>> = {
 
     // Admin Dashboard
     adminDashboard: 'Admin Dashboard',
-    adminDashboardSubtitle: 'FireCheck Access Control',
+    adminDashboardSubtitle: 'FSIPPRO Access Control',
     userSearchPlaceholder: 'Search user Email or Name...',
     user: 'User',
     userManagement: 'User Management',

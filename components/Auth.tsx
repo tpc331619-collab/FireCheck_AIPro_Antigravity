@@ -178,7 +178,7 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
             <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-2">
               <User className="h-8 w-8 text-blue-600" />
             </div>
-            <h2 className="text-xl font-bold text-slate-800">歡迎使用 FireCheck PRO</h2>
+            <h2 className="text-xl font-bold text-slate-800">歡迎使用 FSIPPRO</h2>
             <p className="text-slate-600 font-medium">
               您尚未註冊本系統。<br />
               <span className="text-sm text-slate-500">{currentUser?.email}</span>
@@ -236,11 +236,11 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
           </div>
 
           <h1 className="text-4xl font-black text-white tracking-widest uppercase mb-2 font-mono" style={{ textShadow: '0 0 20px rgba(0,0,0,0.5)' }}>
-            FireCheck<span className="text-red-500">PRO</span>
+            FSIP<span className="text-red-500">PRO</span>
           </h1>
           <div className="flex items-center gap-2 text-slate-300 font-medium text-sm tracking-wider bg-slate-800/50 px-3 py-1 rounded-full border border-white/5">
             <Zap className="w-3.5 h-3.5 text-orange-400" />
-            <span>AI 智能消防安全檢查系統</span>
+            <span>AI 消防安全檢查系統</span>
           </div>
         </div>
 
