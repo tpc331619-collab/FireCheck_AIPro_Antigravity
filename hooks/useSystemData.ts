@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { StorageService } from '../services/storageService';
 import { UserProfile, EquipmentDefinition, LightSettings, SystemSettings } from '../types';
@@ -74,27 +74,58 @@ export const ABNORMAL_KEYS = {
     all: (userId: string, orgId?: string | null) => ['abnormal_records', userId, orgId || 'PERSONAL'] as const,
 };
 
+// 追蹤首次即時訂閱 (onSnapshot) 的單次 Promise，避免 useQuery 掛載時與 onSnapshot 同時重複打兩次 Firestore
+const _initialSubPromises = new Map<string, { promise: Promise<any>; resolve: (val: any) => void }>();
+const _subDeliveredOnce = new Set<string>();
+
+function getOrCreateInitialSub<T>(key: string): { promise: Promise<T>; resolve: (val: T) => void } {
+    let entry = _initialSubPromises.get(key);
+    if (!entry) {
+        let resolveFn!: (val: T) => void;
+        const promise = new Promise<T>((res) => {
+            resolveFn = res;
+        });
+        entry = { promise, resolve: resolveFn };
+        _initialSubPromises.set(key, entry);
+    }
+    return entry as { promise: Promise<T>; resolve: (val: T) => void };
+}
+
 export function useAbnormalRecords(user: UserProfile) {
     const queryClient = useQueryClient();
     const queryKey = ABNORMAL_KEYS.all(user.uid, user.currentOrganizationId);
     const cacheKey = `rq_ab_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}`;
 
-    // Initial fetch + Cache management
+    // Initial cache hydration + manual refetch support (initial cloud load comes from onSnapshot below without double-fetch)
     const queryResult = useQuery({
         queryKey: queryKey,
         queryFn: async () => {
+            if (!_subDeliveredOnce.has(cacheKey)) {
+                const sub = getOrCreateInitialSub<any[]>(cacheKey);
+                let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+                const data = await Promise.race([
+                    sub.promise,
+                    new Promise<any[]>((resolve) => {
+                        fallbackTimer = setTimeout(async () => {
+                            const fetched = await StorageService.getAbnormalRecords(user.uid, user.currentOrganizationId);
+                            resolve(fetched);
+                        }, 4500);
+                    }),
+                ]);
+                if (fallbackTimer) clearTimeout(fallbackTimer);
+                return data;
+            }
             const data = await StorageService.getAbnormalRecords(user.uid, user.currentOrganizationId);
             writeCache(cacheKey, data);
             return data;
         },
         initialData: () => (user.uid ? readCache<any[]>(cacheKey) : undefined),
-        initialDataUpdatedAt: 0,
-        staleTime: Infinity, // Rely on subscription for updates
+        staleTime: Infinity, // Rely on subscription for live updates
         enabled: !!user.uid,
-        refetchOnWindowFocus: false, // Prevent redundant fetches
+        refetchOnWindowFocus: false,
     });
 
-    // Real-time subscription
+    // Real-time subscription (single source of truth for cloud & guest updates)
     useEffect(() => {
         if (!user.uid) return;
 
@@ -102,16 +133,23 @@ export function useAbnormalRecords(user: UserProfile) {
             user.uid,
             user.currentOrganizationId,
             (records) => {
-                console.log('[useAbnormalRecords] Real-time update received:', records.length);
+                _subDeliveredOnce.add(cacheKey);
+                const pending = _initialSubPromises.get(cacheKey);
+                if (pending) {
+                    pending.resolve(records);
+                    _initialSubPromises.delete(cacheKey);
+                }
                 writeCache(cacheKey, records);
                 queryClient.setQueryData(queryKey, records);
             }
         );
 
         return () => {
+            _subDeliveredOnce.delete(cacheKey);
+            _initialSubPromises.delete(cacheKey);
             unsubscribe();
         };
-    }, [user.uid, user.currentOrganizationId, queryClient]); // Re-subscribe if user/org changes
+    }, [user.uid, user.currentOrganizationId, cacheKey, queryClient]);
 
     return queryResult;
 }
@@ -120,21 +158,65 @@ export const HISTORY_KEYS = {
     all: (userId: string, orgId?: string | null, year?: number) => ['history', userId, orgId || 'PERSONAL', year] as const,
 };
 
-export function useHistoryReports(user: UserProfile, year: number, options?: { enabled?: boolean }) {
+export function useHistoryReports(user: UserProfile, year: number, options?: { enabled?: boolean; withItems?: boolean }) {
     const queryClient = useQueryClient();
     const queryKey = HISTORY_KEYS.all(user.uid, user.currentOrganizationId, year);
     const cacheKey = `rq_hist_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}_${year}`;
+    const withItems = options?.withItems !== false;
+    const withItemsRef = useRef(withItems);
+    withItemsRef.current = withItems;
+
+    const mergePreservingCachedItems = (incoming: any[]): any[] => {
+        if (withItemsRef.current) return incoming;
+        const prev = queryClient.getQueryData<any[]>(queryKey);
+        if (!Array.isArray(prev) || prev.length === 0) return incoming;
+        const prevById = new Map<string, any>();
+        prev.forEach((p) => {
+            if (p?.id && Array.isArray(p.items)) prevById.set(p.id, p);
+        });
+        if (prevById.size === 0) return incoming;
+        return incoming.map((r) => {
+            if (Array.isArray(r.items)) return r;
+            const old = prevById.get(r.id);
+            if (
+                old &&
+                old.date === r.date &&
+                old.overallStatus === r.overallStatus &&
+                (old.stats?.total ?? -1) === (r.stats?.total ?? -2) &&
+                (old.stats?.passed ?? -1) === (r.stats?.passed ?? -2) &&
+                (old.stats?.failed ?? -1) === (r.stats?.failed ?? -2)
+            ) {
+                return { ...r, items: old.items };
+            }
+            return r;
+        });
+    };
 
     const queryResult = useQuery({
         queryKey: queryKey,
         queryFn: async () => {
-            const data = await StorageService.getReports(user.uid, year, true, user.currentOrganizationId);
-            writeCache(cacheKey, data);
-            return data;
+            if (!_subDeliveredOnce.has(cacheKey)) {
+                const sub = getOrCreateInitialSub<any[]>(cacheKey);
+                let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+                const data = await Promise.race([
+                    sub.promise,
+                    new Promise<any[]>((resolve) => {
+                        fallbackTimer = setTimeout(async () => {
+                            const fetched = await StorageService.getReports(user.uid, year, withItemsRef.current, user.currentOrganizationId);
+                            resolve(fetched);
+                        }, 4500);
+                    }),
+                ]);
+                if (fallbackTimer) clearTimeout(fallbackTimer);
+                return data;
+            }
+            const data = await StorageService.getReports(user.uid, year, withItemsRef.current, user.currentOrganizationId);
+            const merged = mergePreservingCachedItems(data);
+            writeCache(cacheKey, merged);
+            return merged;
         },
         initialData: () => (user.uid ? readCache<any[]>(cacheKey) : undefined),
-        initialDataUpdatedAt: 0,
-        staleTime: Infinity, // Rely on subscription for updates
+        staleTime: Infinity, // Rely on subscription for live updates
         enabled: options?.enabled !== false && !!user.uid,
         refetchOnWindowFocus: false,
     });
@@ -142,21 +224,51 @@ export function useHistoryReports(user: UserProfile, year: number, options?: { e
     useEffect(() => {
         if (options?.enabled === false || !user.uid) return;
 
-        // Only subscribe if not Guest (or handle Guest subscription if supported)
-        // StorageService.subscribeToReports handles "if (!db) return" check internally
         const unsubscribe = StorageService.subscribeToReports(
             user.uid,
             year,
-            (reports) => {
-                console.log('[useHistoryReports] Real-time update:', reports.length);
-                writeCache(cacheKey, reports);
-                queryClient.setQueryData(queryKey, reports);
+            async (reports) => {
+                let nextReports = mergePreservingCachedItems(reports);
+                if (withItemsRef.current && nextReports.some((r) => !Array.isArray(r.items))) {
+                    nextReports = await StorageService.ensureReportsHydrated(year, nextReports);
+                }
+                _subDeliveredOnce.add(cacheKey);
+                const pending = _initialSubPromises.get(cacheKey);
+                if (pending) {
+                    pending.resolve(nextReports);
+                    _initialSubPromises.delete(cacheKey);
+                }
+                writeCache(cacheKey, nextReports);
+                queryClient.setQueryData(queryKey, nextReports);
             },
-            user.currentOrganizationId
+            user.currentOrganizationId,
+            withItemsRef.current
         );
 
-        return () => unsubscribe();
-    }, [user.uid, user.currentOrganizationId, year, options?.enabled, queryClient]);
+        return () => {
+            _subDeliveredOnce.delete(cacheKey);
+            _initialSubPromises.delete(cacheKey);
+            unsubscribe();
+        };
+    }, [user.uid, user.currentOrganizationId, year, options?.enabled, cacheKey, queryClient]);
+
+    // 當使用者點開「歷史資料」或輸入快速搜尋 (withItems 由 false 轉 true) 時，按需補齊未載入的 items 子集合
+    useEffect(() => {
+        if (!withItems || options?.enabled === false || !user.uid) return;
+        const current = queryClient.getQueryData<any[]>(queryKey);
+        if (!Array.isArray(current) || current.length === 0) return;
+        if (!current.some((r) => !Array.isArray(r.items))) return;
+
+        let cancelled = false;
+        StorageService.ensureReportsHydrated(year, current).then((hydrated) => {
+            if (cancelled) return;
+            writeCache(cacheKey, hydrated);
+            queryClient.setQueryData(queryKey, hydrated);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [withItems, user.uid, user.currentOrganizationId, year, options?.enabled, cacheKey, queryClient]);
 
     return queryResult;
 }

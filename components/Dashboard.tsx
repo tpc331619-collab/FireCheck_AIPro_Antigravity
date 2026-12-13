@@ -176,10 +176,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [showArchived, setShowArchived] = useState(false); // Toggle for archived reports
     const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false);
 
-    // Reports Fetching (React Query)
+    // Reports Fetching (React Query — 首頁僅載入報表標頭與 stats.total，點開歷史資料或快速搜尋時才按需展開 items 子集合)
+    const needReportItems = showArchived || (isSearchActive && !!searchTerm.trim());
     const { data: reports = [], isLoading: isReportsLoading, refetch: refetchReports } = useHistoryReports(user, selectedYear, {
-        enabled: !!user.uid
+        enabled: !!user.uid,
+        withItems: needReportItems
     });
+
+    const totalHistoryRecordsCount = React.useMemo(() => {
+        return reports.reduce((acc, r) => acc + (Array.isArray(r.items) ? r.items.length : (r.stats?.total ?? 0)), 0);
+    }, [reports]);
 
     // Real-time Abnormal Records Hook
     const { data: abnormalRecords = [], isLoading: isAbnormalLoading, isFetched: isAbnormalFetched } = useAbnormalRecords(user);
@@ -1464,8 +1470,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     };
 
     const handleExportAll = async () => {
+        const hydratedReports = await StorageService.ensureReportsHydrated(selectedYear, reports);
         const allReportsFlattened: any[] = [];
-        reports.forEach(report => {
+        hydratedReports.forEach(report => {
             if (!report.items || report.items.length === 0) return;
             report.items.forEach(item => {
                 allReportsFlattened.push({
@@ -1491,8 +1498,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     };
 
     const handleExportMonthly = async () => {
+        const hydratedReports = await StorageService.ensureReportsHydrated(selectedYear, reports);
         const allReportsFlattened: any[] = [];
-        reports.forEach(report => {
+        hydratedReports.forEach(report => {
             if (!report.items || report.items.length === 0) return;
             report.items.forEach(item => {
                 allReportsFlattened.push({
@@ -2520,7 +2528,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                 </span>
                                             </div>
                                             <h3 className="font-extrabold text-slate-900 text-[15px] tracking-tight mb-1" style={{ fontFamily: "'Outfit', sans-serif" }}>{t('history')}</h3>
-                                            <p className="text-xs font-semibold text-slate-600 leading-snug tabular-nums" style={{ fontFamily: "'Outfit', sans-serif" }}>{flattenedHistory.length} {t('historyRecordsCount')}</p>
+                                            <p className="text-xs font-semibold text-slate-600 leading-snug tabular-nums" style={{ fontFamily: "'Outfit', sans-serif" }}>{totalHistoryRecordsCount} {t('historyRecordsCount')}</p>
                                         </button>
                                     );
 
@@ -2870,7 +2878,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                             <span>匯出全年度全部資料</span>
                                                                         </div>
                                                                         <span className="px-2.5 py-0.5 text-xs font-semibold bg-slate-200 dark:bg-slate-600 text-slate-700 dark:text-slate-200 rounded-full">
-                                                                            {reports.reduce((acc, r) => acc + (r.items?.length || 0), 0)} 筆
+                                                                            {totalHistoryRecordsCount} 筆
                                                                         </span>
                                                                     </div>
                                                                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 pl-6">

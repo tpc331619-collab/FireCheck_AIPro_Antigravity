@@ -6,7 +6,7 @@ import StorageManagerModal from './StorageManagerModal';
 import { calculateNextInspectionDate } from '../utils/dateUtils';
 import { getFrequencyStatus } from '../utils/inspectionUtils';
 import { useLanguage } from '../contexts/LanguageContext';
-import { useLightSettings, useAbnormalRecords } from '../hooks/useSystemData';
+import { useLightSettings, useAbnormalRecords, useEquipment } from '../hooks/useSystemData';
 
 interface EquipmentMapEditorProps {
     user: UserProfile;
@@ -22,7 +22,6 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const { t } = useLanguage();
     const [maps, setMaps] = useState<EquipmentMap[]>([]);
     const [currentMap, setCurrentMap] = useState<EquipmentMap | null>(null);
-    const [reports, setReports] = useState<InspectionReport[]>([]); // Store inspection reports
 
     // Editor State
     const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -30,7 +29,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const [markers, setMarkers] = useState<EquipmentMarker[]>([]);
     const [viewMode, setViewMode] = useState<'LIST' | 'EDIT'>('LIST');
     const [isSaving, setIsSaving] = useState(false);
-    const [allEquipment, setAllEquipment] = useState<EquipmentDefinition[]>([]);
+    const { data: allEquipment = [] } = useEquipment(user, undefined, { enabled: isOpen && !!user.uid });
     const [toolMode, setToolMode] = useState<'SELECT' | 'ADD_MARKER'>('SELECT');
     const [isCorsAllowed, setIsCorsAllowed] = useState(true);
 
@@ -96,10 +95,6 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                 }
             }
         });
-        // Also load all equipment definitions for color sync
-        StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId).then(setAllEquipment);
-        // Load reports to determine abnormal status (hits in-memory reportItemsCache)
-        StorageService.getReports(user.uid, undefined, true, user.currentOrganizationId).then(setReports);
     }, [isOpen, user.uid, user.currentOrganizationId]);
 
     const loadMaps = async (options?: { keepView?: boolean }) => {
@@ -411,99 +406,39 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         return {};
     };
 
+    const dragRafRef = useRef<number | null>(null);
+    const pendingDragCoordRef = useRef<{ id: string; x: number; y: number } | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
+        };
+    }, []);
+
     const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
-        const target = e.target as HTMLElement;
+        if (!draggingMarkerId) return;
+        const container = imageContainerRef.current;
+        if (!container || container.clientWidth <= 0 || container.clientHeight <= 0) return;
 
-        // Handle Dragging
-        if (draggingMarkerId) {
-            // We need the container to calculate relative position
-            // We can find the closest relative container or use the imageContainerRef if accessible
-            if (imageContainerRef.current) {
-                const rect = imageContainerRef.current.getBoundingClientRect();
-                const imageEl = imageContainerRef.current.querySelector('img');
+        const x = (e.nativeEvent.offsetX / container.clientWidth) * 100;
+        const y = (e.nativeEvent.offsetY / container.clientHeight) * 100;
+        pendingDragCoordRef.current = {
+            id: draggingMarkerId,
+            x: Math.max(0, Math.min(100, x)),
+            y: Math.max(0, Math.min(100, y)),
+        };
 
-                if (imageEl) {
-                    // Logic similar to adding a marker, but dynamically updating
-                    // Note: This logic assumes markers are children of the image container
-                    // and we want x/y as percentage.
-
-                    // We need to account for rotation/scale if we used nativeEvent on the container.
-                    // But if we use clientX/Y relative to the container rect, it's easier.
-
-                    // However, due to transforms, clientRect size changes. 
-                    // The markers are inside the transformed container, so their 
-                    // position reference is the UNTRANSFORMED content box.
-                    // But our mouse events are in screen space.
-
-                    // Actually, since markers are children of the transformed div (style={{ transform ... }}),
-                    // wait, in the JSX:
-                    // <div className="transition-transform ...">
-                    //    <div ref={imageContainerRef} ... >
-                    //       <img ... >
-                    //       {markers...}
-                    //    </div>
-                    // </div>
-
-                    // The `imageContainerRef` is inside the transform.
-                    // React event `e.nativeEvent.offsetX` on the CONTAINER should be in local coordinate space?
-                    // Let's rely on the trick we used for creation:
-                    // If we are dragging, we are likely over the container or image.
-
-                    // Simplest approach: Update x/y based on movement? No, absolute position is better.
-
-                    // Let's use the same logic as handleImageClick but triggered by mouse move
-                    // We need the pointer coordinates relative to the image element (natural un-rotated space).
-
-                    // Challenge: When the mouse is over the *marker*, the target is the marker.
-                    // We need coordinates relative to the *image*.
-
-                    // Solution: Use imageContainerRef.current.getBoundingClientRect() BUT that is rotated.
-                    // This is complex with CSS transforms.
-
-                    // Alternative: If the user IS dragging, we assume they are looking at the visual map.
-                    // We can try to use nativeEvent.offsetX if the event bubbles from the container?
-                    // But dragging over a marker might give offsetX relative to the marker.
-
-                    // Let's try: Calculate based on `imageContainerRef` but simplified?
-                    // Actually, if we just want to support simple adjustments, maybe we skip complex math 
-                    // and just assume the user is reasonably careful?
-
-                    // Better: Use `mouseX - rect.left` etc?
-                    // No, rotation breaks rect logic.
-
-                    // Let's stick to: "Only update if mouse is over the 'click-handler' or 'grid-overlay' or 'img'".
-                    // If dragging, we might be over other things. 
-
-                    // If we are dragging, we effectively disable pointer events on everything else?
-                    // Or we can just just use the fact that `imageContainerRef` internal coordinate system 
-                    // *might* be accessible?
-
-                    // Let's fallback to: 
-                    // If dragging, we take the cursor position, and we try to map it. 
-                    // But actually, `e.nativeEvent.offsetX/Y` on the *container* works IF the container is the target.
-                    // But the container is parent of markers.
-
-                    // Let's try to pass the event to the simpler logic:
-                    // If target is Click Handler (which covers everything), offsetX/Y is correct.
-                    // So we just need to ensure mouse events go to the Click Handler during drag?
-                    // We can set pointer-events: none on markers during drag?
-
-                    const container = imageContainerRef.current;
-                    const x = (e.nativeEvent.offsetX / container.clientWidth) * 100;
-                    const y = (e.nativeEvent.offsetY / container.clientHeight) * 100;
-
-                    // Clamp to 0-100
-                    const clampedX = Math.max(0, Math.min(100, x));
-                    const clampedY = Math.max(0, Math.min(100, y));
-
-                    setMarkers(markers.map(m =>
-                        m.id === draggingMarkerId ? { ...m, x: clampedX, y: clampedY } : m
-                    ));
-                }
-            }
-            return;
+        if (dragRafRef.current === null) {
+            dragRafRef.current = requestAnimationFrame(() => {
+                dragRafRef.current = null;
+                const next = pendingDragCoordRef.current;
+                pendingDragCoordRef.current = null;
+                if (!next) return;
+                setMarkers(prev =>
+                    prev.map(m => (m.id === next.id ? { ...m, x: next.x, y: next.y } : m))
+                );
+            });
         }
-
     };
 
     // Updated fitImageToScreen with robust fallback
