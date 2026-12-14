@@ -1220,43 +1220,20 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         return {};
     };
 
-    // 以 0.2 為階梯量化防重疊推開距離，避免雙指連續縮放 (0.01 步進) 每幀重跑 8 × M² 碰撞迴圈
-    const collisionZoomBucket = Math.max(0.5, Math.round(zoom * 5) / 5);
-
-    // Display-only collision avoidance for closely placed markers (scales down as user zooms in)
+    // 100% 忠實還原「編輯地圖」儲存之標記座標（僅在兩點座標完全重疊 < 0.15% 時微幅錯開 0.8% 避免死疊無法點選，絕不推擠鄰近排好的點位）
     const markerDisplayPos = React.useMemo(() => {
         const map: Record<string, { x: number; y: number }> = {};
         const list = currentMap?.markers || [];
         if (list.length === 0) return map;
 
         const pts = list.map(m => ({ id: m.id, x: m.x, y: m.y }));
-        const isRot90 = Math.abs(rotation % 180) === 90;
-        const minX = (isRot90 ? 4.0 : 8.8) / collisionZoomBucket;
-        const minY = (isRot90 ? 8.8 : 4.0) / collisionZoomBucket;
-
-        for (let iter = 0; iter < 8; iter++) {
-            for (let i = 0; i < pts.length; i++) {
-                for (let j = i + 1; j < pts.length; j++) {
-                    const dx = pts[j].x - pts[i].x;
-                    const dy = pts[j].y - pts[i].y;
-                    const adx = Math.abs(dx);
-                    const ady = Math.abs(dy);
-                    if (adx < minX && ady < minY) {
-                        const overlapX = minX - adx;
-                        const overlapY = minY - ady;
-                        // Prefer separating along the axis with smaller overlap (or Y when stacked/identical)
-                        if (overlapY <= overlapX || (adx < 0.01 && ady < 0.01)) {
-                            const dir = dy >= 0 ? 1 : -1;
-                            const push = overlapY * 0.6;
-                            pts[i].y = Math.max(1.5, Math.min(98.5, pts[i].y - dir * push));
-                            pts[j].y = Math.max(1.5, Math.min(98.5, pts[j].y + dir * push));
-                        } else {
-                            const dir = dx >= 0 ? 1 : -1;
-                            const push = overlapX * 0.6;
-                            pts[i].x = Math.max(1.5, Math.min(98.5, pts[i].x - dir * push));
-                            pts[j].x = Math.max(1.5, Math.min(98.5, pts[j].x + dir * push));
-                        }
-                    }
+        for (let i = 0; i < pts.length; i++) {
+            for (let j = i + 1; j < pts.length; j++) {
+                const adx = Math.abs(pts[j].x - pts[i].x);
+                const ady = Math.abs(pts[j].y - pts[i].y);
+                if (adx < 0.15 && ady < 0.15) {
+                    pts[i].y = Math.max(1, Math.min(99, pts[i].y - 0.4));
+                    pts[j].y = Math.max(1, Math.min(99, pts[j].y + 0.4));
                 }
             }
         }
@@ -1265,14 +1242,14 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             map[p.id] = { x: p.x, y: p.y };
         });
         return map;
-    }, [currentMap?.markers, collisionZoomBucket, rotation]);
+    }, [currentMap?.markers]);
 
     const getPos = (marker?: EquipmentMarker | null) =>
         (marker && markerDisplayPos[marker.id]) || (marker ? { x: marker.x, y: marker.y } : { x: 0, y: 0 });
 
     const renderedMapW = (baseMapSize?.w || 360) * zoom;
     const mapSizeTier: 'compact' | 'normal' | 'large' =
-        renderedMapW < 540 ? 'compact' : renderedMapW < 1050 ? 'normal' : 'large';
+        renderedMapW < 620 ? 'compact' : renderedMapW < 1450 ? 'normal' : 'large';
 
     // 將圖面內所有標記點位、SVG 導引路線與站點徽章獨立 Memo 化，與外層平移 (position) 及導引框拖曳 (hudOffset) 解耦，實現拖曳平移 0 重繪
     const renderedMapOverlays = useMemo(() => {
@@ -1282,7 +1259,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
 
         return (
             <>
-                {/* Markers（1:1 原生解析度渲染，依實際渲染圖寬動態調整精巧尺寸與 1px 細緻邊框） */}
+                {/* Markers（與「編輯地圖」尺寸設定及 1:1 比例完全對齊，確保密集並排點位不重疊、不偏移） */}
                 {currentMap.markers.map(marker => {
                     const isInteractable = !!marker.equipmentId;
                     const isNextTarget = isNavActive && activeTarget?.marker.id === marker.id;
@@ -1291,18 +1268,30 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     const dotColorClass = getMarkerColor(marker);
                     const isGreenDone = dotColorClass === 'bg-emerald-500';
                     const shouldDim = dimCompletedMarkers && isGreenDone && !isNextTarget && !isCurrentPos;
+                    const rawSize = marker.size || currentMap.markerSize || 'medium';
+                    const markerSizeKey = typeof rawSize === 'string' ? rawSize : 'medium';
+                    const pillSizeClass =
+                        markerSizeKey === 'tiny'
+                            ? 'h-3 min-w-[12px] px-0.5 gap-0.5 text-[5.5px] font-bold'
+                            : markerSizeKey === 'small'
+                                ? 'h-3.5 min-w-[14px] px-1 gap-0.5 text-[6.5px] font-bold'
+                                : markerSizeKey === 'large'
+                                    ? 'h-5 min-w-[22px] px-1.5 gap-1 text-[9.5px] font-extrabold'
+                                    : markerSizeKey === 'huge'
+                                        ? 'h-6 min-w-[26px] px-1.5 gap-1 text-[11px] font-extrabold'
+                                        : mapSizeTier === 'compact'
+                                            ? 'h-3.5 px-1 gap-0.5 text-[7px] font-bold'
+                                            : mapSizeTier === 'normal'
+                                                ? 'h-[18px] px-1 gap-0.5 text-[8px] font-extrabold'
+                                                : 'h-5 px-1.5 gap-1 text-[10px] font-extrabold';
 
                     return (
                         <button
                             key={`${marker.id}-${renderKey}`}
                             onClick={() => handleMarkerClick(marker)}
                             disabled={!isInteractable}
-                            className={`absolute z-20 rounded-full flex items-center justify-center bg-white/95 text-slate-800 leading-none tracking-tight whitespace-nowrap border border-slate-400/90 shadow-xs transition-opacity pointer-events-auto
-                                ${mapSizeTier === 'compact'
-                                    ? 'h-3.5 px-1 gap-0.5 text-[7px] font-bold'
-                                    : mapSizeTier === 'normal'
-                                        ? 'h-[18px] px-1.5 gap-1 text-[9.5px] font-extrabold'
-                                        : 'h-5 px-2 gap-1 text-[11px] font-extrabold'}
+                            className={`absolute z-20 rounded-full flex items-center justify-center bg-white/95 text-slate-900 leading-none tracking-tight whitespace-nowrap border border-slate-500/85 shadow-xs transition-opacity pointer-events-auto
+                                ${pillSizeClass}
                                 ${isInteractable ? 'hover:ring-2 hover:ring-blue-500 hover:border-blue-500 hover:opacity-100 hover:z-50 cursor-pointer' : 'cursor-default opacity-80'}
                                 ${shouldDim ? 'opacity-25' : ''}
                             `}
@@ -1320,7 +1309,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 <span className="pointer-events-none absolute -inset-1 rounded-full border-[1.5px] border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.9)] animate-pulse" />
                             )}
                             <span
-                                className={`${mapSizeTier === 'large' ? 'w-2 h-2' : 'w-1.5 h-1.5'} rounded-full shrink-0 ${dotColorClass}`}
+                                className={`${mapSizeTier === 'large' || markerSizeKey === 'large' || markerSizeKey === 'huge' ? 'w-2 h-2' : 'w-1.5 h-1.5'} rounded-full shrink-0 ${dotColorClass}`}
                                 style={getMarkerStyle(marker)}
                             />
                             <span>{marker.equipmentId}</span>

@@ -38,10 +38,13 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const [isStorageManagerOpen, setIsStorageManagerOpen] = useState(false);
     const [modalMode, setModalMode] = useState<'MANAGE' | 'SELECT'>('MANAGE');
 
-    // Transform State
+    // Transform & Pan State (100% = 適配全圖，與「地圖檢視」完全一致)
     const [zoom, setZoom] = useState(1);
     const [rotation, setRotation] = useState(0);
+    const [position, setPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+    const [isPanningMap, setIsPanningMap] = useState(false);
     const [showGrid, setShowGrid] = useState(false);
+    const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
     // Marker Settings
     const [markerSize, setMarkerSize] = useState<'small' | 'medium' | 'large' | number>('medium');
@@ -61,7 +64,89 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const { data: lightSettings } = useLightSettings(user);
     const { data: abnormalRecords = [] } = useAbnormalRecords(user);
 
+    const editorViewportRef = useRef<HTMLDivElement>(null);
     const imageContainerRef = useRef<HTMLDivElement>(null);
+    const zoomRef = useRef(zoom);
+    const positionRef = useRef(position);
+    const rotationRef = useRef(rotation);
+    zoomRef.current = zoom;
+    positionRef.current = position;
+    rotationRef.current = rotation;
+
+    // 監測編輯畫布視窗尺寸，計算與「地圖檢視」100% 一致的基準適配寬高
+    useEffect(() => {
+        if (!isOpen || viewMode !== 'EDIT') return;
+        const el = editorViewportRef.current;
+        if (!el) return;
+        const updateSize = () => {
+            setViewportSize({ w: el.clientWidth, h: el.clientHeight });
+        };
+        updateSize();
+        const ro = new ResizeObserver(updateSize);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [isOpen, viewMode, currentMap?.id, image]);
+
+    const baseMapSize = useMemo(() => {
+        if (!image || !image.naturalWidth || !image.naturalHeight || viewportSize.w <= 0 || viewportSize.h <= 0) {
+            return null;
+        }
+        const maxW = viewportSize.w * 0.94;
+        const maxH = viewportSize.h * 0.88;
+        const fit = Math.min(maxW / image.naturalWidth, maxH / image.naturalHeight);
+        return {
+            w: Math.max(120, Math.round(image.naturalWidth * fit)),
+            h: Math.max(120, Math.round(image.naturalHeight * fit)),
+        };
+    }, [image, viewportSize]);
+
+    const clampEditorPan = (rawX: number, rawY: number, targetZoom = zoomRef.current, rotDeg = rotationRef.current) => {
+        const bw = baseMapSize?.w || 600;
+        const bh = baseMapSize?.h || 450;
+        const vw = viewportSize.w || 800;
+        const vh = viewportSize.h || 600;
+        const isRot90 = Math.abs(rotDeg % 180) === 90;
+        const effW = (isRot90 ? bh : bw) * targetZoom;
+        const effH = (isRot90 ? bw : bh) * targetZoom;
+        // 在任何縮放比例皆允許拖曳平移圖面，同時保留防脫離邊界保護
+        const maxX = Math.max(vw * 0.42, (effW - vw) / 2 + Math.min(vw * 0.4, 280));
+        const maxY = Math.max(vh * 0.42, (effH - vh) / 2 + Math.min(vh * 0.4, 240));
+        return {
+            x: Math.min(maxX, Math.max(-maxX, rawX)),
+            y: Math.min(maxY, Math.max(-maxY, rawY)),
+        };
+    };
+
+    // 將螢幕座標 (clientX, clientY) 精準反轉旋轉與縮放，換算為底圖 0~100% 座標（不受經過其他標記點干擾）
+    const getMapPercentFromClient = (
+        clientX: number,
+        clientY: number,
+        clampToBounds = true
+    ): { x: number; y: number; inside: boolean } | null => {
+        const container = imageContainerRef.current;
+        if (!container) return null;
+        const boxW = container.offsetWidth;
+        const boxH = container.offsetHeight;
+        if (boxW <= 0 || boxH <= 0) return null;
+
+        const rect = container.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = clientX - cx;
+        const dy = clientY - cy;
+        const rad = (-rotationRef.current * Math.PI) / 180;
+        const localX = dx * Math.cos(rad) - dy * Math.sin(rad);
+        const localY = dx * Math.sin(rad) + dy * Math.cos(rad);
+
+        const rawX = ((localX + boxW / 2) / boxW) * 100;
+        const rawY = ((localY + boxH / 2) / boxH) * 100;
+        const inside = rawX >= 0 && rawX <= 100 && rawY >= 0 && rawY <= 100;
+        return {
+            x: clampToBounds ? Math.max(0, Math.min(100, rawX)) : rawX,
+            y: clampToBounds ? Math.max(0, Math.min(100, rawY)) : rawY,
+            inside,
+        };
+    };
 
     // Auto-scroll to selected marker in sidebar
     useEffect(() => {
@@ -174,7 +259,8 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
             setMarkers([]);
             setMapName(displayName);
             setRotation(0);
-            setZoom(window.innerWidth < 768 ? 0.95 : 0.75);
+            setZoom(1);
+            setPosition({ x: 0, y: 0 });
             setSelectedFile(null);
             setViewMode('EDIT');
 
@@ -227,8 +313,9 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                     setMapName(file.name.split('.')[0]);
                     setSelectedFile(null);
 
-                    // Default scale based on device
-                    setZoom(window.innerWidth < 768 ? 0.95 : 0.75);
+                    // Default 100% fit-to-screen
+                    setZoom(1);
+                    setPosition({ x: 0, y: 0 });
 
                     setRotation(0);
                     setMarkerSize('medium');
@@ -251,52 +338,182 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         }
     };
 
-    const handleImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (!imageContainerRef.current) return;
+    // --- 畫布滑鼠滾輪縮放（以游標為中心）、按住空白處拖曳平移地圖、雙指捏合縮放 ---
+    const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+    const panSessionRef = useRef<{
+        startX: number;
+        startY: number;
+        origPosX: number;
+        origPosY: number;
+        moved: boolean;
+    } | null>(null);
+    const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
+    const wheelRafRef = useRef<number | null>(null);
+    const wheelAccumRef = useRef<{ delta: number; clientX: number; clientY: number }>({
+        delta: 0,
+        clientX: 0,
+        clientY: 0,
+    });
+    const panRafRef = useRef<number | null>(null);
+    const pendingPanRef = useRef<{ x: number; y: number } | null>(null);
+    const pendingPinchZoomRef = useRef<number | null>(null);
 
-        // We get coords relative to the image container, which works even if transformed
-        // provided the click event target bubbles up correctly or we use rect
-        const rect = imageContainerRef.current.getBoundingClientRect();
+    useEffect(() => {
+        if (!isOpen || viewMode !== 'EDIT') return;
+        const el = editorViewportRef.current;
+        if (!el) return;
 
-        // With rotation/scale, things get tricky.
-        // The easiest way for percentage based positioning is to use nativeEvent.offsetX / offsetWidth
-        // BUT only if the target is the image element itself or the container equal to image size.
-        // Let's rely on the container.
+        const onWheel = (e: WheelEvent) => {
+            if ((e.target as HTMLElement)?.closest('[data-editor-toolbar]')) return;
+            e.preventDefault();
+            wheelAccumRef.current.delta += e.deltaY < 0 ? 0.16 : -0.16;
+            wheelAccumRef.current.clientX = e.clientX;
+            wheelAccumRef.current.clientY = e.clientY;
 
-        // Note: When rotated, the bounding client rect changes dimensions.
-        // Ideally we want coords in the *untransformed* space.
-        // A simple hack: keep the markers as children of the transformed content. 
-        // And use event.nativeEvent.offsetX / Y on the *image itself* (if we prevent pointer events on markers confusing it).
+            if (wheelRafRef.current === null) {
+                wheelRafRef.current = requestAnimationFrame(() => {
+                    wheelRafRef.current = null;
+                    const { delta, clientX, clientY } = wheelAccumRef.current;
+                    wheelAccumRef.current.delta = 0;
+                    if (delta === 0) return;
 
-        // Let's use a simpler approach: 
-        // If the user clicks the image, we use offsetX/Y of the image element.
+                    const prevZoom = zoomRef.current;
+                    const nextZoom = Math.min(4, Math.max(0.5, Number((prevZoom + delta).toFixed(2))));
+                    if (nextZoom === prevZoom) return;
+
+                    const rect = el.getBoundingClientRect();
+                    const cursorOffsetX = clientX - (rect.left + rect.width / 2);
+                    const cursorOffsetY = clientY - (rect.top + rect.height / 2);
+                    const ratio = nextZoom / prevZoom;
+                    const curPos = positionRef.current;
+                    const nextPos = clampEditorPan(
+                        cursorOffsetX - (cursorOffsetX - curPos.x) * ratio,
+                        cursorOffsetY - (cursorOffsetY - curPos.y) * ratio,
+                        nextZoom,
+                        rotationRef.current
+                    );
+
+                    setZoom(nextZoom);
+                    setPosition(nextPos);
+                });
+            }
+        };
+
+        el.addEventListener('wheel', onWheel, { passive: false });
+        return () => el.removeEventListener('wheel', onWheel);
+    }, [isOpen, viewMode, currentMap?.id, image, baseMapSize?.w, baseMapSize?.h, viewportSize.w, viewportSize.h]);
+
+    const scheduleViewportFrame = () => {
+        if (panRafRef.current !== null) return;
+        panRafRef.current = requestAnimationFrame(() => {
+            panRafRef.current = null;
+            if (pendingPinchZoomRef.current !== null) {
+                const nz = pendingPinchZoomRef.current;
+                pendingPinchZoomRef.current = null;
+                setZoom(nz);
+            }
+            if (pendingPanRef.current !== null) {
+                const np = pendingPanRef.current;
+                pendingPanRef.current = null;
+                setPosition(np);
+            }
+        });
+    };
+
+    const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
         const target = e.target as HTMLElement;
-        if (target.tagName !== 'IMG' && !target.classList.contains('grid-overlay') && !target.classList.contains('click-handler')) return;
+        if (target.closest('[data-editor-toolbar]') || target.closest('[data-marker-item]')) return;
 
-        // If not in ADD_MARKER mode, only deselect
-        if (toolMode !== 'ADD_MARKER') {
-            setSelectedMarkerId(null);
+        activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+            // ignore
+        }
+
+        if (activePointersRef.current.size === 2) {
+            const pts = Array.from(activePointersRef.current.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            pinchStartRef.current = { dist: Math.max(dist, 10), zoom: zoomRef.current };
+            panSessionRef.current = null;
+            setIsPanningMap(false);
             return;
         }
 
-        // Get the image element dimensions (untransformed natural size in the DOM flow before transform)
-        // Actually standard offsetX is coordinate within the padding edge of the target node
+        if (activePointersRef.current.size === 1) {
+            panSessionRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origPosX: positionRef.current.x,
+                origPosY: positionRef.current.y,
+                moved: false,
+            };
+        }
+    };
 
-        const x = (e.nativeEvent.offsetX / target.clientWidth) * 100;
-        const y = (e.nativeEvent.offsetY / target.clientHeight) * 100;
+    const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (activePointersRef.current.has(e.pointerId)) {
+            activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
 
-        // If clicking on background, deselect marker logic is handled elsewhere or here?
-        // Actually if we click to create a new marker, we probably want to select it?
-        // But for now, let's keep creation logic.
+        if (draggingMarkerId) return;
 
-        // Deselect any selected marker if we are clicking bg (unless we clicked a marker, handled by propagation)
-        // Checks are done in early return.
-        // Deselect any selected marker if we are clicking bg
-        setSelectedMarkerId(null);
+        if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+            const pts = Array.from(activePointersRef.current.values());
+            const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            const nextZ = Math.min(4, Math.max(0.5, Number((pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)).toFixed(2))));
+            pendingPinchZoomRef.current = nextZ;
+            scheduleViewportFrame();
+            return;
+        }
 
-        // Open Confirmation Dialog logic
-        setPendingMarker({ x, y });
-        setPendingEquipmentId(''); // Reset Input
+        const session = panSessionRef.current;
+        if (!session || activePointersRef.current.size !== 1) return;
+
+        const dx = e.clientX - session.startX;
+        const dy = e.clientY - session.startY;
+        if (!session.moved && Math.hypot(dx, dy) >= 5) {
+            session.moved = true;
+            setIsPanningMap(true);
+        }
+        if (session.moved) {
+            pendingPanRef.current = clampEditorPan(session.origPosX + dx, session.origPosY + dy);
+            scheduleViewportFrame();
+        }
+    };
+
+    const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        activePointersRef.current.delete(e.pointerId);
+        try {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+            // ignore
+        }
+
+        if (activePointersRef.current.size < 2) {
+            pinchStartRef.current = null;
+        }
+
+        const session = panSessionRef.current;
+        panSessionRef.current = null;
+        setIsPanningMap(false);
+
+        // 若未發生拖曳平移 (< 5px)，視為單純點擊底圖
+        if (session && !session.moved && activePointersRef.current.size === 0 && !draggingMarkerId) {
+            const coords = getMapPercentFromClient(e.clientX, e.clientY);
+            if (!coords || !coords.inside) {
+                setSelectedMarkerId(null);
+                return;
+            }
+
+            if (toolMode === 'ADD_MARKER') {
+                setSelectedMarkerId(null);
+                setPendingMarker({ x: coords.x, y: coords.y });
+                setPendingEquipmentId('');
+            } else {
+                setSelectedMarkerId(null);
+            }
+        }
     };
 
     const confirmAddMarker = () => {
@@ -304,14 +521,14 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
 
         const newMarker: EquipmentMarker = {
             id: Date.now().toString(),
-            equipmentId: pendingEquipmentId, // Use input
+            equipmentId: pendingEquipmentId,
             x: pendingMarker.x,
             y: pendingMarker.y
         };
 
         setMarkers([...markers, newMarker]);
-        setSelectedMarkerId(newMarker.id); // Auto-select new marker
-        setPendingMarker(null); // Close Modal
+        setSelectedMarkerId(newMarker.id);
+        setPendingMarker(null);
         setPendingEquipmentId('');
     };
 
@@ -320,19 +537,15 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         setPendingEquipmentId('');
     };
 
-    // Add explicit selection handler if needed, or stick to onClick
     const handleMarkerClick = (e: React.MouseEvent, markerId: string) => {
         e.stopPropagation();
         setSelectedMarkerId(markerId);
     };
 
-    const handleMarkerMouseDown = (e: React.MouseEvent, markerId: string) => {
-        e.stopPropagation(); // Prevent map click
+    const handleMarkerPointerDown = (e: React.PointerEvent, markerId: string) => {
+        e.stopPropagation();
+        setSelectedMarkerId(markerId);
         setDraggingMarkerId(markerId);
-    };
-
-    const handleMouseUp = () => {
-        setDraggingMarkerId(null);
     };
 
     // O(1) 設備索引與異常狀態快取，避免拖曳/縮放時對數百筆報表重複 filter + sort
@@ -412,77 +625,49 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     useEffect(() => {
         return () => {
             if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current);
+            if (wheelRafRef.current !== null) cancelAnimationFrame(wheelRafRef.current);
+            if (panRafRef.current !== null) cancelAnimationFrame(panRafRef.current);
         };
     }, []);
 
-    const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
+    // 全域追蹤標記點拖曳，滑過其他鄰近標記點或快速移動皆不跳位、不中斷
+    useEffect(() => {
         if (!draggingMarkerId) return;
-        const container = imageContainerRef.current;
-        if (!container || container.clientWidth <= 0 || container.clientHeight <= 0) return;
 
-        const x = (e.nativeEvent.offsetX / container.clientWidth) * 100;
-        const y = (e.nativeEvent.offsetY / container.clientHeight) * 100;
-        pendingDragCoordRef.current = {
-            id: draggingMarkerId,
-            x: Math.max(0, Math.min(100, x)),
-            y: Math.max(0, Math.min(100, y)),
+        const onWindowPointerMove = (ev: PointerEvent) => {
+            const coords = getMapPercentFromClient(ev.clientX, ev.clientY);
+            if (!coords) return;
+            pendingDragCoordRef.current = {
+                id: draggingMarkerId,
+                x: coords.x,
+                y: coords.y,
+            };
+            if (dragRafRef.current === null) {
+                dragRafRef.current = requestAnimationFrame(() => {
+                    dragRafRef.current = null;
+                    const next = pendingDragCoordRef.current;
+                    pendingDragCoordRef.current = null;
+                    if (!next) return;
+                    setMarkers(prev =>
+                        prev.map(m => (m.id === next.id ? { ...m, x: next.x, y: next.y } : m))
+                    );
+                });
+            }
         };
 
-        if (dragRafRef.current === null) {
-            dragRafRef.current = requestAnimationFrame(() => {
-                dragRafRef.current = null;
-                const next = pendingDragCoordRef.current;
-                pendingDragCoordRef.current = null;
-                if (!next) return;
-                setMarkers(prev =>
-                    prev.map(m => (m.id === next.id ? { ...m, x: next.x, y: next.y } : m))
-                );
-            });
-        }
-    };
+        const onWindowPointerUp = () => {
+            setDraggingMarkerId(null);
+        };
 
-    // Updated fitImageToScreen with robust fallback
-    const fitImageToScreen = () => {
-        if (!image || !imageContainerRef.current) return;
-
-        const img = image;
-        const container = imageContainerRef.current;
-
-        // Get container dimensions or fallback to window estimation
-        let availWidth = container.parentElement?.clientWidth || container.clientWidth;
-        let availHeight = container.parentElement?.clientHeight || container.clientHeight;
-
-        if (availWidth === 0 || availHeight === 0) {
-            // Fallback: Window - Sidebar (80px or 320px) - Padding
-            availWidth = window.innerWidth - (window.innerWidth >= 1024 ? 320 : 0) - 20;
-            availHeight = window.innerHeight - 80 - 20; // Toolbar - Padding
-        }
-
-        const scaleW = availWidth / img.naturalWidth;
-        const scaleH = availHeight / img.naturalHeight;
-
-        // "Contain" logic: Fit with minimal padding (98% of container)
-        let optimalZoom = Math.min(scaleW, scaleH) * 0.98;
-
-        // Safety clamps
-        if (optimalZoom < 0.01) optimalZoom = 0.01;
-        if (optimalZoom > 5) optimalZoom = 5;
-
-        // User request: Initial zoom on mobile should be 95% (0.95)
-        if (window.innerWidth < 768) {
-            setZoom(0.95);
-        } else {
-            setZoom(Number(optimalZoom.toFixed(3)));
-        }
-    };
-
-    // Auto-fit when image loads
-    useEffect(() => {
-        if (image) {
-            // Default to Fit Screen (User request for cleaner view)
-            setTimeout(() => fitImageToScreen(), 100);
-        }
-    }, [image]);
+        window.addEventListener('pointermove', onWindowPointerMove);
+        window.addEventListener('pointerup', onWindowPointerUp);
+        window.addEventListener('pointercancel', onWindowPointerUp);
+        return () => {
+            window.removeEventListener('pointermove', onWindowPointerMove);
+            window.removeEventListener('pointerup', onWindowPointerUp);
+            window.removeEventListener('pointercancel', onWindowPointerUp);
+        };
+    }, [draggingMarkerId]);
 
     const updateMarker = (id: string, updates: Partial<EquipmentMarker>) => {
         setMarkers(markers.map(m => m.id === id ? { ...m, ...updates } : m));
@@ -822,8 +1007,9 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
 
             setMarkerColor(map.markerColor || 'red');
 
-            // Auto fit based on device
-            setZoom(window.innerWidth < 768 ? 0.95 : 0.75);
+            // 100% 適配全圖，與「地圖檢視」初始視角完全一致
+            setZoom(1);
+            setPosition({ x: 0, y: 0 });
 
             setSelectedFile(null);
             setViewMode('EDIT');
@@ -850,9 +1036,9 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     // Transform Controls
     const rotateLeft = () => setRotation(r => (r - 90));
     const rotateRight = () => setRotation(r => (r + 90));
-    const zoomIn = () => setZoom(z => Math.min(z + 0.1, 3));
-    const zoomOut = () => setZoom(z => Math.max(z - 0.1, 0.5));
-    const zoomReset = () => { setZoom(window.innerWidth < 768 ? 0.95 : 0.75); setRotation(0); };
+    const zoomIn = () => setZoom(z => Math.min(Number((z + 0.2).toFixed(2)), 4));
+    const zoomOut = () => setZoom(z => Math.max(Number((z - 0.2).toFixed(2)), 0.5));
+    const zoomReset = () => { setZoom(1); setPosition({ x: 0, y: 0 }); setRotation(currentMap?.rotation || 0); };
 
     if (!isOpen) return null;
 
@@ -1074,17 +1260,40 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                         // === EDIT VIEW ===
                         <div className="flex-1 flex flex-col lg:flex-row overflow-hidden bg-slate-100">
 
-                            {/* Middle Canvas */}
-                            <div className="h-[45vh] lg:h-auto lg:flex-1 relative overflow-hidden flex flex-col items-center justify-center bg-slate-100 pattern-grid-lg shadow-inner shrink-0">
+                            {/* Middle Canvas（支援滑鼠滾輪縮放、按住空白處拖曳平移地圖、雙指捏合縮放） */}
+                            <div
+                                ref={editorViewportRef}
+                                onPointerDown={handleViewportPointerDown}
+                                onPointerMove={handleViewportPointerMove}
+                                onPointerUp={handleViewportPointerUp}
+                                onPointerCancel={handleViewportPointerUp}
+                                className={`h-[45vh] lg:h-auto lg:flex-1 relative overflow-hidden flex flex-col items-center justify-center bg-slate-100 pattern-grid-lg shadow-inner shrink-0 touch-none select-none ${
+                                    draggingMarkerId || isPanningMap
+                                        ? 'cursor-grabbing'
+                                        : toolMode === 'ADD_MARKER'
+                                            ? 'cursor-crosshair'
+                                            : 'cursor-grab'
+                                }`}
+                            >
 
                                 {/* Floating Toolbar - Bottom Fixed for All Devices to Prevent Overlap */}
-                                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/90 backdrop-blur-md shadow-xl border border-slate-200 rounded-full px-1.5 py-1 sm:px-4 sm:py-2 flex items-center gap-0.5 sm:gap-2 z-30 max-w-[98vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden">
+                                <div
+                                    data-editor-toolbar
+                                    className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-md shadow-xl border border-slate-200 rounded-full px-1.5 py-1 sm:px-4 sm:py-2 flex items-center gap-0.5 sm:gap-2 z-30 max-w-[98vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden"
+                                >
                                     <div className="flex items-center gap-0.5 shrink-0">
-                                        <button onClick={zoomOut} className="p-1.5 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 active:bg-slate-200 transition-colors" title="Zoom Out">
+                                        <button onClick={zoomOut} className="p-1.5 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 active:bg-slate-200 transition-colors" title="縮小（或向下滾動滑鼠滾輪）">
                                             <ZoomOut className="w-4 h-4 sm:w-5 sm:h-5" />
                                         </button>
-                                        <span className="text-[10px] sm:text-xs font-mono font-bold w-10 sm:w-12 text-center select-none text-slate-600">{Math.round(zoom * 100)}%</span>
-                                        <button onClick={zoomIn} className="p-1.5 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 active:bg-slate-200 transition-colors" title="Zoom In">
+                                        <button
+                                            type="button"
+                                            onClick={zoomReset}
+                                            title="點擊恢復 100% 置中"
+                                            className="text-[10px] sm:text-xs font-mono font-bold w-11 sm:w-12 text-center select-none text-slate-700 hover:bg-slate-100 rounded-md py-1 transition-colors cursor-pointer"
+                                        >
+                                            {Math.round(zoom * 100)}%
+                                        </button>
+                                        <button onClick={zoomIn} className="p-1.5 sm:p-2 hover:bg-slate-100 rounded-full text-slate-600 active:bg-slate-200 transition-colors" title="放大（或向上滾動滑鼠滾輪）">
                                             <ZoomIn className="w-4 h-4 sm:w-5 sm:h-5" />
                                         </button>
                                     </div>
@@ -1109,7 +1318,6 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                             title={t('selectMode')}
                                         >
                                             <MousePointer2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                                            {/* Hide text on mobile for extreme compactness, or keep very small */}
                                             {toolMode === 'SELECT' && <span className="text-[10px] font-bold pr-1 hidden sm:inline">{t('select')}</span>}
                                         </button>
                                         <button
@@ -1127,108 +1335,109 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                     </button>
                                 </div>
 
-                                {/* Canvas Scroll Area */}
-                                <div className="w-full h-full overflow-auto flex items-center justify-center p-2 sm:p-4 cursor-move">
-                                    <div
-                                        className="transition-transform duration-200 ease-out origin-center select-none relative"
-                                        style={{ transform: `scale(${zoom}) rotate(${rotation}deg)` }}
-                                    >
-                                        {/* Inner Image Container */}
-                                        {image && (
-                                            <div
-                                                ref={imageContainerRef}
-                                                className="relative inline-block cursor-crosshair bg-white"
-                                            >
-                                                <img
-                                                    src={image.src}
-                                                    alt="Map"
-                                                    crossOrigin={isCorsAllowed ? "anonymous" : undefined}
-                                                    className="block w-auto h-auto object-contain pointer-events-none select-none"
-                                                    style={{ touchAction: 'none' }}
-                                                />
+                                {/* Canvas Transform Layer（1:1 實體像素縮放，不模糊、比例與地圖檢視完全一致） */}
+                                <div
+                                    className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                                    style={{
+                                        transform: `translate(${position.x}px, ${position.y}px) rotate(${rotation}deg)`,
+                                        transition: isPanningMap || draggingMarkerId ? 'none' : 'transform 0.14s ease-out',
+                                    }}
+                                >
+                                    {image && (
+                                        <div
+                                            ref={imageContainerRef}
+                                            className="relative inline-block shrink-0 bg-white shadow-xl pointer-events-auto"
+                                            style={
+                                                baseMapSize
+                                                    ? {
+                                                          width: `${Math.round(baseMapSize.w * zoom)}px`,
+                                                          height: `${Math.round(baseMapSize.h * zoom)}px`,
+                                                      }
+                                                    : undefined
+                                            }
+                                        >
+                                            <img
+                                                src={image.src}
+                                                alt="Map"
+                                                crossOrigin={isCorsAllowed ? "anonymous" : undefined}
+                                                className={
+                                                    baseMapSize
+                                                        ? 'block w-full h-full object-contain pointer-events-none select-none'
+                                                        : 'block max-w-[90vw] max-h-[80vh] w-auto h-auto object-contain pointer-events-none select-none'
+                                                }
+                                                draggable={false}
+                                            />
 
-                                                {/* Grid */}
-                                                {showGrid && (
-                                                    <div
-                                                        className="absolute inset-0 z-0 grid-overlay"
-                                                        onClick={handleImageClick}
-                                                        onMouseMove={handleMouseMove}
-                                                        style={{
-                                                            backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.1) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.1) 1px, transparent 1px)`,
-                                                            backgroundSize: '10% 10%'
-                                                        }}
-                                                    ></div>
-                                                )}
-
-                                                {/* Click Handler */}
+                                            {/* Grid */}
+                                            {showGrid && (
                                                 <div
-                                                    className={`absolute inset-0 z-0 click-handler ${draggingMarkerId ? 'cursor-grabbing' : toolMode === 'ADD_MARKER' ? 'cursor-crosshair' : 'cursor-default'}`}
-                                                    onClick={handleImageClick}
-                                                    onMouseMove={handleMouseMove}
-                                                    onMouseUp={handleMouseUp}
-                                                    onMouseLeave={handleMouseUp}
-                                                ></div>
+                                                    className="absolute inset-0 z-0 grid-overlay pointer-events-none"
+                                                    style={{
+                                                        backgroundImage: `linear-gradient(to right, rgba(0,0,0,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(0,0,0,0.12) 1px, transparent 1px)`,
+                                                        backgroundSize: '10% 10%'
+                                                    }}
+                                                />
+                                            )}
 
-                                                {/* Markers */}
-                                                {markers.map((marker, idx) => {
-                                                    const currentSize = marker.size || markerSize;
-                                                    const colorClasses = getMarkerColor(marker);
+                                            {/* Markers */}
+                                            {markers.map((marker, idx) => {
+                                                const currentSize = marker.size || markerSize;
+                                                const sizeKey = typeof currentSize === 'string' ? currentSize : 'medium';
+                                                const colorClasses = getMarkerColor(marker);
+                                                const renderedEditorW = (baseMapSize?.w || 360) * zoom;
 
-                                                    const sizeClasses = {
-                                                        tiny: 'h-3 min-w-[12px] px-0.5',
-                                                        small: 'h-3.5 min-w-[14px] px-1',
-                                                        medium: 'h-4 sm:h-[18px] min-w-[18px] px-1',
-                                                        large: 'h-5 min-w-[22px] px-1.5',
-                                                        huge: 'h-6 min-w-[26px] px-1.5'
-                                                    }[currentSize];
+                                                const sizeClasses =
+                                                    sizeKey === 'tiny'
+                                                        ? 'h-3 min-w-[12px] px-0.5 gap-0.5 text-[5.5px] font-bold'
+                                                        : sizeKey === 'small'
+                                                            ? 'h-3.5 min-w-[14px] px-1 gap-0.5 text-[6.5px] font-bold'
+                                                            : sizeKey === 'large'
+                                                                ? 'h-5 min-w-[22px] px-1.5 gap-1 text-[9.5px] font-extrabold'
+                                                                : sizeKey === 'huge'
+                                                                    ? 'h-6 min-w-[26px] px-1.5 gap-1 text-[11px] font-extrabold'
+                                                                    : renderedEditorW < 620
+                                                                        ? 'h-3.5 px-1 gap-0.5 text-[7px] font-bold'
+                                                                        : renderedEditorW < 1450
+                                                                            ? 'h-[18px] px-1 gap-0.5 text-[8px] font-extrabold'
+                                                                            : 'h-5 px-1.5 gap-1 text-[10px] font-extrabold';
 
-                                                    const textSizeClasses = {
-                                                        tiny: 'text-[5px]',
-                                                        small: 'text-[6px]',
-                                                        medium: 'text-[7px] sm:text-[7.5px]',
-                                                        large: 'text-[8.5px]',
-                                                        huge: 'text-[10px]'
-                                                    }[currentSize];
+                                                return (
+                                                    <div
+                                                        key={marker.id}
+                                                        data-marker-item
+                                                        className={`absolute ${sizeClasses} bg-white/95 text-slate-900 rounded-full flex items-center justify-center border border-slate-600/85 shadow-xs hover:z-30 z-10 group cursor-grab
+                                                        ${draggingMarkerId === marker.id ? 'opacity-85 scale-110 cursor-grabbing z-30 ring-2 ring-blue-500' : 'hover:scale-110'}
+                                                        ${selectedMarkerId === marker.id ? 'ring-4 ring-blue-400/80 z-20' : ''}
+                                                    `}
+                                                        style={{
+                                                            left: `${marker.x}%`,
+                                                            top: `${marker.y}%`,
+                                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
+                                                            transformOrigin: 'center center',
+                                                            WebkitTextSizeAdjust: 'none',
+                                                        }}
+                                                        onPointerDown={(e) => handleMarkerPointerDown(e, marker.id)}
+                                                        onClick={(e) => handleMarkerClick(e, marker.id)}
+                                                    >
+                                                        <div className="flex items-center justify-center gap-0.5 relative w-full h-full pointer-events-none">
+                                                            <span
+                                                                className={`${renderedEditorW >= 1450 || sizeKey === 'large' || sizeKey === 'huge' ? 'w-2 h-2' : 'w-1.5 h-1.5'} rounded-full shrink-0 ${colorClasses}`}
+                                                                style={getMarkerStyle(marker)}
+                                                            />
+                                                            <span className="text-slate-900 select-none leading-none tracking-tight whitespace-nowrap">
+                                                                {marker.equipmentId || idx + 1}
+                                                            </span>
 
-                                                    return (
-                                                        <div
-                                                            key={marker.id}
-                                                            className={`absolute ${sizeClasses} bg-white/95 text-slate-900 rounded-full flex items-center justify-center gap-0.5 sm:gap-1 border-[1.5px] border-slate-700/80 shadow-sm hover:scale-125 z-10 group cursor-grab 
-                                                            ${draggingMarkerId === marker.id ? 'opacity-80 scale-125 cursor-grabbing pointer-events-none' : ''}
-                                                            ${selectedMarkerId === marker.id ? 'ring-4 ring-blue-400 ring-opacity-75 z-20' : ''}
-                                                        `}
-                                                            style={{
-                                                                left: `${marker.x}%`,
-                                                                top: `${marker.y}%`,
-                                                                transform: `translate(-50%, -50%) scale(${1 / zoom}) rotate(${-rotation}deg)`,
-                                                                transformOrigin: 'center center',
-                                                            }}
-                                                            onMouseDown={(e) => handleMarkerMouseDown(e, marker.id)}
-                                                            onClick={(e) => handleMarkerClick(e, marker.id)}
-                                                        >
-                                                            <div className="flex items-center justify-center gap-0.5 sm:gap-1 relative w-full h-full pointer-events-none">
-                                                                <span
-                                                                    className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${colorClasses}`}
-                                                                    style={getMarkerStyle(marker)}
-                                                                />
-                                                                <span className={`text-slate-900 font-extrabold select-none leading-none tracking-tight whitespace-nowrap ${textSizeClasses}`}>
-                                                                    {marker.equipmentId || idx + 1}
-                                                                </span>
-
-                                                                <div className="absolute bottom-full mb-1 bg-slate-900/90 backdrop-blur text-white text-[10px] px-1.5 py-0.5 rounded shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-20 pointer-events-none">
-                                                                    {marker.equipmentId || '未命名'}
-                                                                </div>
+                                                            <div className="absolute bottom-full mb-1 bg-slate-900/90 backdrop-blur text-white text-[10px] px-1.5 py-0.5 rounded shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-20 pointer-events-none">
+                                                                {marker.equipmentId || '未命名'}
                                                             </div>
-                                                            {/* Delete Button Removed as per request */}
                                                         </div>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-                                    </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
-
-                                {/* Marker Selection Indicator / Quick Actions could go here, but Sidebar is better */}
                             </div>
 
                             {/* Tools Sidebar */}
