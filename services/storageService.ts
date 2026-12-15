@@ -20,6 +20,22 @@ function getReportFingerprint(r: any): string {
   return `${r.date || 0}_${r.overallStatus || ''}_${s.total ?? ''}_${s.passed ?? ''}_${s.failed ?? ''}_${s.fixed ?? ''}_${s.others ?? ''}`;
 }
 
+// 同一張報表內依 equipmentId（後備 barcode / id）去重，保留最新 lastUpdated 的紀錄
+function dedupeInspectionItems(rawItems: InspectionItem[]): InspectionItem[] {
+  if (!Array.isArray(rawItems) || rawItems.length <= 1) return rawItems || [];
+  const byKey = new Map<string, InspectionItem>();
+  for (const item of rawItems) {
+    if (!item) continue;
+    const key = String(item.equipmentId || item.barcode || item.id || '').trim();
+    if (!key) continue;
+    const existing = byKey.get(key);
+    if (!existing || (item.lastUpdated || 0) >= (existing.lastUpdated || 0)) {
+      byKey.set(key, item);
+    }
+  }
+  return Array.from(byKey.values());
+}
+
 async function hydrateReportsItemsCached(
   collectionName: string,
   reports: InspectionReport[],
@@ -40,10 +56,76 @@ async function hydrateReportsItemsCached(
       let inFlight = !isForced ? _inFlightReportItems.get(cacheKey) : undefined;
       if (!inFlight) {
         inFlight = getDocs(collection(db!, collectionName, report.id, 'items'))
-          .then((itemsSnap) => {
-            const items = itemsSnap.docs.map((d) => d.data() as InspectionItem);
-            _reportItemsCache.set(cacheKey, { fingerprint: fp, items });
-            return items;
+          .then(async (itemsSnap) => {
+            // 偵測舊版 saveReport (隨機 docId) 與 updateReport (equipmentId docId) 造成的同報表重複文件
+            const docsByKey = new Map<string, { docId: string; ref: any; data: InspectionItem }[]>();
+            itemsSnap.docs.forEach((d) => {
+              const data = d.data() as InspectionItem;
+              const key = String(data.equipmentId || data.barcode || data.id || d.id).trim();
+              const arr = docsByKey.get(key) || [];
+              arr.push({ docId: d.id, ref: d.ref, data });
+              docsByKey.set(key, arr);
+            });
+
+            const dedupedItems: InspectionItem[] = [];
+            const redundantRefs: any[] = [];
+
+            docsByKey.forEach((entries, key) => {
+              if (entries.length === 1) {
+                dedupedItems.push(entries[0].data);
+                return;
+              }
+              // 優先保留最後更新時間最新者；時間相同時優先保留 docId === equipmentId 的標準文件
+              entries.sort((a, b) => {
+                const dt = (b.data.lastUpdated || 0) - (a.data.lastUpdated || 0);
+                if (dt !== 0) return dt;
+                const aCanonical = a.docId === key ? 1 : 0;
+                const bCanonical = b.docId === key ? 1 : 0;
+                return bCanonical - aCanonical;
+              });
+              const winner = entries[0];
+              dedupedItems.push(winner.data);
+
+              // 若勝出者本身是舊隨機 docId，後續清理時會一併正規化寫回 key
+              for (let i = 1; i < entries.length; i++) {
+                redundantRefs.push(entries[i].ref);
+              }
+            });
+
+            // 若目前為正式登入帳號（非訪客唯讀）且發現重複子集合文件，背景自動清理並修正 stats
+            if (redundantRefs.length > 0 && auth?.currentUser && !StorageService.isGuest) {
+              try {
+                const cleanupBatch = writeBatch(db!);
+                redundantRefs.forEach((r) => cleanupBatch.delete(r));
+                dedupedItems.forEach((item) => {
+                  const canonicalId = String(item.equipmentId || item.id || '').trim();
+                  if (canonicalId) {
+                    const canonicalRef = doc(collection(db!, collectionName, report.id, 'items'), canonicalId);
+                    cleanupBatch.set(canonicalRef, item, { merge: true });
+                  }
+                });
+                const cleanStats = {
+                  total: dedupedItems.length,
+                  passed: dedupedItems.filter((i) => i.status === InspectionStatus.Normal).length,
+                  failed: dedupedItems.filter((i) => i.status === InspectionStatus.Abnormal).length,
+                  fixed: dedupedItems.filter((i) => i.status === InspectionStatus.Fixed).length,
+                  others: dedupedItems.filter(
+                    (i) =>
+                      i.status !== InspectionStatus.Normal &&
+                      i.status !== InspectionStatus.Abnormal &&
+                      i.status !== InspectionStatus.Fixed
+                  ).length,
+                };
+                cleanupBatch.update(doc(db!, collectionName, report.id), { stats: cleanStats });
+                report.stats = cleanStats;
+                cleanupBatch.commit().catch((err) => console.warn('[StorageService] Auto-dedupe cleanup skipped:', err));
+              } catch (err) {
+                console.warn('[StorageService] Auto-dedupe batch failed:', err);
+              }
+            }
+
+            _reportItemsCache.set(cacheKey, { fingerprint: getReportFingerprint(report), items: dedupedItems });
+            return dedupedItems;
           })
           .finally(() => {
             _inFlightReportItems.delete(cacheKey);
@@ -291,8 +373,9 @@ export const StorageService = {
   },
 
   async saveReport(report: Omit<InspectionReport, 'id'>, userId: string, organizationId?: string | null): Promise<string> {
-    // Separate items from report data
-    const { items, ...reportData } = report;
+    // Separate items from report data & deduplicate by equipmentId
+    const { items: rawItems, ...reportData } = report;
+    const items = dedupeInspectionItems(rawItems || []);
 
     // Calculate stats
     const stats = {
@@ -343,8 +426,12 @@ export const StorageService = {
           for (const chunk of chunks) {
             const batch = writeBatch(db);
             chunk.forEach(item => {
-              const itemRef = doc(collection(db, collectionName, reportRef.id, 'items'));
-              batch.set(itemRef, item);
+              // 必須與 updateReport 一致使用 equipmentId 作為子集合文件 ID，避免後續第二筆點檢 updateReport 時重複產生第一筆紀錄
+              const itemDocId = String(item.equipmentId || item.id || '').trim();
+              const itemRef = itemDocId
+                ? doc(collection(db, collectionName, reportRef.id, 'items'), itemDocId)
+                : doc(collection(db, collectionName, reportRef.id, 'items'));
+              batch.set(itemRef, item, { merge: true });
             });
             await this._trackOperation(batch.commit());
           }
@@ -582,7 +669,8 @@ export const StorageService = {
   },
 
   async updateReport(report: InspectionReport): Promise<void> {
-    const { id, items, ...reportData } = report;
+    const { id, items: rawItems, ...reportData } = report;
+    const items = dedupeInspectionItems(rawItems || []);
 
     // Calculate stats
     const stats = {

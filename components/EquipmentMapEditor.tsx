@@ -7,6 +7,7 @@ import { calculateNextInspectionDate } from '../utils/dateUtils';
 import { getFrequencyStatus } from '../utils/inspectionUtils';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useLightSettings, useAbnormalRecords, useEquipment } from '../hooks/useSystemData';
+import { getLedStyle, LABEL_HALO_STYLE } from '../utils/markerStyle';
 
 interface EquipmentMapEditorProps {
     user: UserProfile;
@@ -44,6 +45,8 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const [position, setPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
     const [isPanningMap, setIsPanningMap] = useState(false);
     const [showGrid, setShowGrid] = useState(false);
+    // 編號顯示：編輯模式預設長開（方便核對點位），可切換 自動 / 純燈號
+    const [markerLabelMode, setMarkerLabelMode] = useState<'auto' | 'on' | 'off'>('on');
     const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
     // Marker Settings
@@ -432,7 +435,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         }
 
         if (activePointersRef.current.size === 2) {
-            const pts = Array.from(activePointersRef.current.values());
+            const pts = Array.from(activePointersRef.current.values()) as { x: number; y: number }[];
             const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
             pinchStartRef.current = { dist: Math.max(dist, 10), zoom: zoomRef.current };
             panSessionRef.current = null;
@@ -459,7 +462,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         if (draggingMarkerId) return;
 
         if (activePointersRef.current.size === 2 && pinchStartRef.current) {
-            const pts = Array.from(activePointersRef.current.values());
+            const pts = Array.from(activePointersRef.current.values()) as { x: number; y: number }[];
             const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
             const nextZ = Math.min(4, Math.max(0.5, Number((pinchStartRef.current.zoom * (dist / pinchStartRef.current.dist)).toFixed(2))));
             pendingPinchZoomRef.current = nextZ;
@@ -1310,6 +1313,20 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                     <button onClick={() => setShowGrid(!showGrid)} className={`p-1.5 sm:p-2 rounded-full transition-all shrink-0 ${showGrid ? 'bg-indigo-50 text-indigo-600 shadow-inner' : 'hover:bg-slate-100 text-slate-400 hover:text-slate-600'}`} title="Toggle Grid">
                                         <Grid className="w-4 h-4 sm:w-5 sm:h-5" />
                                     </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setMarkerLabelMode(prev => (prev === 'on' ? 'auto' : prev === 'auto' ? 'off' : 'on'))}
+                                        className={`px-2 py-1 sm:px-2.5 rounded-full text-[10px] sm:text-xs font-bold transition-all shrink-0 ${
+                                            markerLabelMode === 'on'
+                                                ? 'bg-slate-800 text-white'
+                                                : markerLabelMode === 'off'
+                                                    ? 'bg-slate-200/80 text-slate-400'
+                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                        }`}
+                                        title="編號顯示：長開 → 自動（放大 150% 展開）→ 純燈號"
+                                    >
+                                        {markerLabelMode === 'on' ? '編號:開' : markerLabelMode === 'off' ? '編號:關' : '編號:自動'}
+                                    </button>
                                     <div className="w-px h-3 sm:h-6 bg-slate-200 mx-0.5 shrink-0"></div>
                                     <div className="flex items-center gap-0.5 bg-slate-100 p-0.5 sm:p-1 rounded-full border border-slate-200 shrink-0">
                                         <button
@@ -1379,39 +1396,66 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                 />
                                             )}
 
-                                            {/* Markers */}
+                                            {/* Markers（仿真 3D 發光 LED 指示燈無白邊 + 描邊懸浮編號文字，與「地圖檢視」一致） */}
                                             {markers.map((marker, idx) => {
                                                 const currentSize = marker.size || markerSize;
                                                 const sizeKey = typeof currentSize === 'string' ? currentSize : 'medium';
-                                                const colorClasses = getMarkerColor(marker);
                                                 const renderedEditorW = (baseMapSize?.w || 360) * zoom;
+                                                const isMobileEditor = viewportSize.w > 0 && viewportSize.w < 640;
+                                                const autoExpand = isMobileEditor ? zoom >= 2.2 : zoom >= 1.5;
+                                                const isActive = selectedMarkerId === marker.id || draggingMarkerId === marker.id;
+                                                const showCodeLabel =
+                                                    markerLabelMode === 'on' ||
+                                                    (markerLabelMode === 'auto' && (autoExpand || isActive));
 
-                                                const sizeClasses =
+                                                const classToHex: Record<string, string> = {
+                                                    'bg-red-500': '#ef4444',
+                                                    'bg-yellow-400': '#facc15',
+                                                    'bg-emerald-500': '#10b981',
+                                                    'bg-orange-500': '#f97316',
+                                                    'bg-slate-400': '#64748b',
+                                                };
+                                                const customBg = getMarkerStyle(marker).backgroundColor as string | undefined;
+                                                const bg = customBg || classToHex[getMarkerColor(marker)] || '#64748b';
+
+                                                const dotSizeClass =
                                                     sizeKey === 'tiny'
-                                                        ? 'h-3 min-w-[12px] px-0.5 gap-0.5 text-[5.5px] font-bold'
+                                                        ? 'w-2 h-2'
                                                         : sizeKey === 'small'
-                                                            ? 'h-3.5 min-w-[14px] px-1 gap-0.5 text-[6.5px] font-bold'
+                                                            ? 'w-2.5 h-2.5'
                                                             : sizeKey === 'large'
-                                                                ? 'h-5 min-w-[22px] px-1.5 gap-1 text-[9.5px] font-extrabold'
+                                                                ? 'w-3.5 h-3.5'
                                                                 : sizeKey === 'huge'
-                                                                    ? 'h-6 min-w-[26px] px-1.5 gap-1 text-[11px] font-extrabold'
+                                                                    ? 'w-4 h-4'
                                                                     : renderedEditorW < 620
-                                                                        ? 'h-3.5 px-1 gap-0.5 text-[7px] font-bold'
-                                                                        : renderedEditorW < 1450
-                                                                            ? 'h-[18px] px-1 gap-0.5 text-[8px] font-extrabold'
-                                                                            : 'h-5 px-1.5 gap-1 text-[10px] font-extrabold';
+                                                                        ? 'w-2.5 h-2.5'
+                                                                        : 'w-[11px] h-[11px] sm:w-3 sm:h-3';
+
+                                                const labelTextClass =
+                                                    sizeKey === 'tiny'
+                                                        ? 'text-[6px]'
+                                                        : sizeKey === 'small'
+                                                            ? 'text-[7px]'
+                                                            : sizeKey === 'large'
+                                                                ? 'text-[10px]'
+                                                                : sizeKey === 'huge'
+                                                                    ? 'text-[11.5px]'
+                                                                    : renderedEditorW >= 1750
+                                                                        ? 'text-[10px]'
+                                                                        : 'text-[8.5px]';
 
                                                 return (
                                                     <div
                                                         key={marker.id}
                                                         data-marker-item
-                                                        className={`absolute ${sizeClasses} bg-white/95 text-slate-900 rounded-full flex items-center justify-center border border-slate-600/85 shadow-xs hover:z-30 z-10 group cursor-grab
-                                                        ${draggingMarkerId === marker.id ? 'opacity-85 scale-110 cursor-grabbing z-30 ring-2 ring-blue-500' : 'hover:scale-110'}
-                                                        ${selectedMarkerId === marker.id ? 'ring-4 ring-blue-400/80 z-20' : ''}
+                                                        className={`absolute rounded-full select-none group cursor-grab ${dotSizeClass}
+                                                        ${draggingMarkerId === marker.id ? 'opacity-90 scale-125 cursor-grabbing z-30 ring-2 ring-blue-500' : 'hover:scale-125 hover:z-30 z-10'}
+                                                        ${selectedMarkerId === marker.id ? 'ring-[3px] ring-blue-500/90 z-20' : ''}
                                                     `}
                                                         style={{
                                                             left: `${marker.x}%`,
                                                             top: `${marker.y}%`,
+                                                            ...getLedStyle(bg),
                                                             transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
                                                             transformOrigin: 'center center',
                                                             WebkitTextSizeAdjust: 'none',
@@ -1419,19 +1463,18 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                         onPointerDown={(e) => handleMarkerPointerDown(e, marker.id)}
                                                         onClick={(e) => handleMarkerClick(e, marker.id)}
                                                     >
-                                                        <div className="flex items-center justify-center gap-0.5 relative w-full h-full pointer-events-none">
+                                                        {showCodeLabel ? (
                                                             <span
-                                                                className={`${renderedEditorW >= 1450 || sizeKey === 'large' || sizeKey === 'huge' ? 'w-2 h-2' : 'w-1.5 h-1.5'} rounded-full shrink-0 ${colorClasses}`}
-                                                                style={getMarkerStyle(marker)}
-                                                            />
-                                                            <span className="text-slate-900 select-none leading-none tracking-tight whitespace-nowrap">
+                                                                className={`pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-[3px] font-black leading-none tracking-tighter whitespace-nowrap text-slate-900 ${labelTextClass}`}
+                                                                style={LABEL_HALO_STYLE}
+                                                            >
                                                                 {marker.equipmentId || idx + 1}
                                                             </span>
-
-                                                            <div className="absolute bottom-full mb-1 bg-slate-900/90 backdrop-blur text-white text-[10px] px-1.5 py-0.5 rounded shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-20 pointer-events-none">
+                                                        ) : (
+                                                            <span className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-1.5 py-0.5 rounded bg-slate-900/95 text-white text-[10px] font-extrabold shadow-lg whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity z-50">
                                                                 {marker.equipmentId || '未命名'}
-                                                            </div>
-                                                        </div>
+                                                            </span>
+                                                        )}
                                                     </div>
                                                 );
                                             })}

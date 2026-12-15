@@ -80,7 +80,6 @@ import {
     Sun,
     Moon,
     Monitor,
-    Map,
 
     Activity,
     Palette,
@@ -1398,6 +1397,31 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         });
     }, [reports, selectedMonth, dateRange.start, dateRange.end]);
 
+    // 同一天、同一棟別、同一設備去重（保留最後更新時間最新的一筆），防止跨報表或舊重複子集合造成同日重複列
+    const dedupeSameDayHistoryRows = React.useCallback((rows: any[]) => {
+        if (rows.length <= 1) return rows;
+        const byDayEquip = new globalThis.Map<string, any>();
+        for (const row of rows) {
+            const d = new Date(row.date);
+            const dayKey = !isNaN(d.getTime())
+                ? `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+                : String(row.date || '');
+            const eqKey = String(row.equipmentId || row.barcode || row.id || '').trim();
+            const compositeKey = `${dayKey}__${row.buildingName || ''}__${eqKey}`;
+            const existing = byDayEquip.get(compositeKey);
+            if (!existing) {
+                byDayEquip.set(compositeKey, row);
+            } else {
+                const newTs = Number(row.lastUpdated || new Date(row.date).getTime() || 0);
+                const oldTs = Number(existing.lastUpdated || new Date(existing.date).getTime() || 0);
+                if (newTs >= oldTs) {
+                    byDayEquip.set(compositeKey, row);
+                }
+            }
+        }
+        return Array.from(byDayEquip.values());
+    }, []);
+
     const flattenedHistory = React.useMemo(() => {
         const flattened: any[] = [];
         const itemSearchTerm = (searchTerm || '').trim().toLowerCase();
@@ -1452,8 +1476,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             });
         });
 
-        return flattened;
-    }, [filteredReports, searchTerm, locationFilter, keywordSearch, filterStatus]);
+        return dedupeSameDayHistoryRows(flattened);
+    }, [filteredReports, searchTerm, locationFilter, keywordSearch, filterStatus, dedupeSameDayHistoryRows]);
 
     const handleExportFiltered = async () => {
         if (!flattenedHistory || flattenedHistory.length === 0) {
@@ -1493,15 +1517,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                 });
             });
         });
-        if (allReportsFlattened.length === 0) {
+        const dedupedAll = dedupeSameDayHistoryRows(allReportsFlattened);
+        if (dedupedAll.length === 0) {
             alert('目前年度無任何紀錄可供匯出！');
             return;
         }
         const now = new Date();
         const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-        const fileName = `歷史紀錄_${selectedYear}年度全資料_共${allReportsFlattened.length}筆_${dateStamp}`;
+        const fileName = `歷史紀錄_${selectedYear}年度全資料_共${dedupedAll.length}筆_${dateStamp}`;
         const { exportToExcel } = await import('../utils/exportUtils');
-        exportToExcel(allReportsFlattened, fileName, visibleColumns, columnOrder);
+        exportToExcel(dedupedAll, fileName, visibleColumns, columnOrder);
         setShowExportMenu(false);
     };
 
@@ -1522,7 +1547,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             });
         });
         const { generateMonthlyReport } = await import('../utils/exportUtils');
-        generateMonthlyReport(allReportsFlattened);
+        generateMonthlyReport(dedupeSameDayHistoryRows(allReportsFlattened));
         setShowExportMenu(false);
     };
 

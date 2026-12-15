@@ -440,57 +440,51 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
             `}</style>
 
             {selectedRecord ? (
-                // 詳細複檢頁面 (統一表單樣式)
-                <div className="flex flex-col h-full bg-slate-50">
-                    <div className="bg-white shadow-sm border-b border-slate-200 sticky top-0 z-40 no-print">
-                        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
-                            <div className="flex items-center gap-3">
-                                <button onClick={() => setSelectedRecord(null)} className="p-2 -ml-2 text-slate-600 hover:bg-slate-100 rounded-full transition-colors">
-                                    <ArrowLeft className="w-6 h-6" />
+                // 詳細複檢頁面 (手機版專屬直式不重疊表單 + 桌機/列印標準 A4 工程三聯表單)
+                <div className="flex flex-col h-full min-h-0 bg-slate-200">
+                    <div className="bg-white shadow-sm border-b border-slate-200 shrink-0 z-40 no-print">
+                        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+                                <button onClick={() => setSelectedRecord(null)} className="p-2 -ml-1.5 text-slate-600 hover:bg-slate-100 rounded-full transition-colors shrink-0">
+                                    <ArrowLeft className="w-5 h-5 sm:w-6 sm:h-6" />
                                 </button>
-                                <h1 className="font-bold text-lg text-slate-800">{t('abnormalRecheckForm')}</h1>
+                                <h1 className="font-extrabold text-base sm:text-lg text-slate-800 truncate">{t('abnormalRecheckForm')}</h1>
                             </div>
                             <button
                                 onClick={handlePrint}
-                                className="flex items-center gap-2 px-4 py-2 bg-slate-900 text-white hover:bg-slate-800 rounded-lg text-sm font-bold transition-colors shadow-sm"
+                                className="flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 bg-slate-900 text-white hover:bg-slate-800 rounded-lg text-xs sm:text-sm font-bold transition-colors shadow-sm shrink-0"
                             >
-                                <Printer className="w-4 h-4" />
-                                {t('printExport')}
+                                <Printer className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                                <span>{t('printExport')}</span>
                             </button>
                         </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto overflow-x-hidden p-2 sm:p-8 flex justify-center custom-scrollbar bg-slate-200">
-                        {/* Paper Container */}
-                        <div ref={printRef} className="print-area relative overflow-hidden w-full max-w-[210mm] min-h-[297mm] bg-white shadow-xl mx-auto p-6 sm:p-12 text-black font-sans border border-gray-200">
+                    <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-2.5 pb-24 sm:p-8 sm:pb-14 custom-scrollbar bg-slate-200 overscroll-contain">
+                        {/* Paper Container（移除 flex-row 拉伸與外層 overflow-hidden 截斷，讓手機長內容可完整捲動到底） */}
+                        <div ref={printRef} className="print-area relative w-full max-w-[210mm] sm:min-h-[297mm] bg-white shadow-xl mx-auto p-3.5 sm:p-12 text-black font-sans border border-gray-200 rounded-xl sm:rounded-none">
 
-                            {/* 已修復：紙張中央大型斜向防偽浮水印 + 右上工程驗收印鑑章 */}
+                            {/* 已修復：紙張中央大型斜向防偽浮水印 + 右上工程驗收印鑑章（獨立內層裁切避免撐寬畫面，不裁切表單本體高度） */}
                             {selectedRecord.status === 'fixed' && (
-                                <>
+                                <div aria-hidden="true" className="pointer-events-none select-none absolute inset-0 overflow-hidden z-20">
                                     {/* 背景大型斜向浮水印 */}
-                                    <div
-                                        aria-hidden="true"
-                                        className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-20"
-                                    >
-                                        <div className="-rotate-[28deg] text-emerald-600/[0.08] font-black tracking-[0.25em] text-[64px] sm:text-[96px] whitespace-nowrap border-y-8 border-emerald-600/[0.08] py-2 px-10">
+                                    <div className="absolute inset-0 flex items-center justify-center">
+                                        <div className="-rotate-[28deg] text-emerald-600/[0.08] font-black tracking-[0.2em] sm:tracking-[0.25em] text-[40px] sm:text-[96px] whitespace-nowrap border-y-4 sm:border-y-8 border-emerald-600/[0.08] py-1.5 sm:py-2 px-6 sm:px-10">
                                             已修復 RESOLVED
                                         </div>
                                     </div>
 
                                     {/* 右上角斜向雙框工程驗收印鑑章 */}
-                                    <div
-                                        aria-hidden="true"
-                                        className="pointer-events-none select-none absolute top-5 right-5 sm:top-8 sm:right-12 z-20 -rotate-12"
-                                    >
-                                        <div className="border-[3px] border-emerald-600/85 rounded-lg p-1 text-emerald-600/90 shadow-sm bg-white/75">
-                                            <div className="border border-emerald-600/75 rounded px-3 py-1.5 text-center leading-none">
-                                                <div className="text-[9px] font-extrabold tracking-[0.2em] border-b border-emerald-600/50 pb-1 mb-1">
+                                    <div className="absolute top-3 right-3 sm:top-8 sm:right-12 -rotate-12">
+                                        <div className="border-2 sm:border-[3px] border-emerald-600/85 rounded-lg p-0.5 sm:p-1 text-emerald-600/90 shadow-sm bg-white/85">
+                                            <div className="border border-emerald-600/75 rounded px-2 py-1 sm:px-3 sm:py-1.5 text-center leading-none">
+                                                <div className="text-[7px] sm:text-[9px] font-extrabold tracking-[0.15em] sm:tracking-[0.2em] border-b border-emerald-600/50 pb-0.5 sm:pb-1 mb-0.5 sm:mb-1">
                                                     FSIPPRO VERIFIED
                                                 </div>
-                                                <div className="text-xl sm:text-2xl font-black tracking-[0.25em] pl-1 my-0.5">
+                                                <div className="text-sm sm:text-2xl font-black tracking-[0.2em] sm:tracking-[0.25em] pl-0.5 my-0.5">
                                                     已修復
                                                 </div>
-                                                <div className="text-[10px] font-mono font-bold border-t border-emerald-600/50 pt-1 mt-1 tracking-wider">
+                                                <div className="text-[8px] sm:text-[10px] font-mono font-bold border-t border-emerald-600/50 pt-0.5 sm:pt-1 mt-0.5 sm:mt-1 tracking-wider">
                                                     {selectedRecord.fixedDate
                                                         ? new Date(selectedRecord.fixedDate).toLocaleDateString('zh-TW')
                                                         : fixedDate.replace(/-/g, '/')}
@@ -498,12 +492,12 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                             </div>
                                         </div>
                                     </div>
-                                </>
+                                </div>
                             )}
 
                             {/* Paper Title Section */}
-                            <div className="text-center mb-6 relative z-10">
-                                <div className="inline-flex items-center gap-2 mb-2">
+                            <div className="text-center mb-4 sm:mb-6 relative z-10">
+                                <div className="inline-flex items-center gap-2 mb-1.5 sm:mb-2">
                                     <span className={`px-3 py-0.5 rounded-full text-xs font-bold border ${
                                         selectedRecord.status === 'fixed'
                                             ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
@@ -513,16 +507,299 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                     </span>
                                 </div>
                                 <br />
-                                <h1 className="text-3xl font-bold border-b-2 border-black pb-2 inline-block px-10">
+                                <h1 className="text-xl sm:text-3xl font-bold border-b-2 border-black pb-1.5 sm:pb-2 inline-block px-4 sm:px-10">
                                     {t('abnormalRecheckForm')}
                                 </h1>
-                                <div className="flex justify-between items-center mt-4 px-2 text-sm">
-                                    <span>{t('recheckNo')}：{ticketNo}</span>
-                                    <span>{t('inspector')}：{user.displayName}</span>
+                                <div className="flex flex-wrap justify-between items-center gap-x-4 gap-y-1 mt-3 sm:mt-4 px-1 sm:px-2 text-xs sm:text-sm">
+                                    <span className="font-semibold">{t('recheckNo')}：{ticketNo}</span>
+                                    <span className="font-semibold">{t('inspector')}：{user.displayName}</span>
                                 </div>
-                                <div className="border-b border-black mt-1" />
+                                <div className="border-b border-black mt-1.5" />
                             </div>
 
+                            {/* ==================== 手機版專屬直式表單 (< 640px 螢幕顯示，列印時自動切換為下方標準 A4 表格) ==================== */}
+                            <div className="block sm:hidden print:hidden relative z-10 border-[1.5px] border-slate-800 rounded-lg overflow-hidden text-sm">
+                                {/* 一、設備基本資料 (Mobile) */}
+                                <div className="bg-slate-800 text-white font-bold text-sm px-3 py-2">
+                                    一、{t('equipmentBasicInfo')}
+                                </div>
+                                <div className="divide-y divide-slate-300">
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('siteName')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">Site Name</span>
+                                        </div>
+                                        <div className="p-2.5 font-semibold text-slate-900 break-words flex items-center">
+                                            {selectedRecord.siteName || '---'}
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('buildingName')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">Building</span>
+                                        </div>
+                                        <div className="p-2.5 font-semibold text-slate-900 break-words flex items-center">
+                                            {selectedRecord.buildingName || '---'}
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('equipmentName')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">Equipment</span>
+                                        </div>
+                                        <div className="p-2.5 font-bold text-slate-900 break-words flex items-center">
+                                            {selectedRecord.equipmentName}
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('equipmentId')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">ID / Barcode</span>
+                                        </div>
+                                        <div className="p-2.5 font-mono font-bold text-slate-900 break-all flex items-center">
+                                            {selectedRecord.barcode || '---'}
+                                        </div>
+                                    </div>
+                                    {(selectedRecord.tags || equipmentTagMap[selectedRecord.equipmentId] || []).length > 0 && (
+                                        <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                            <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                                <span>{t('tags')}</span>
+                                                <span className="text-[9px] text-slate-400 font-normal uppercase">Tags</span>
+                                            </div>
+                                            <div className="p-2.5 flex flex-wrap gap-1 items-center">
+                                                {(selectedRecord.tags || equipmentTagMap[selectedRecord.equipmentId] || []).map(tag => (
+                                                    <span key={tag} className="px-1.5 py-0.5 border border-slate-700 rounded text-[11px] font-bold">#{tag}</span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                    <div className="p-3 bg-white">
+                                        <div className="text-xs font-bold text-slate-700 mb-2 flex items-center justify-between">
+                                            <span>{t('equipmentPhoto')} <span className="text-[9px] text-slate-400 font-normal uppercase">PHOTO</span></span>
+                                            {equipmentPhotoMap[selectedRecord.equipmentId] && (
+                                                <span className="text-[10px] text-slate-400 font-normal">點擊圖片放大</span>
+                                            )}
+                                        </div>
+                                        {equipmentPhotoMap[selectedRecord.equipmentId] ? (
+                                            <img
+                                                src={equipmentPhotoMap[selectedRecord.equipmentId]}
+                                                onClick={() => setPreviewPhotoUrl(equipmentPhotoMap[selectedRecord.equipmentId])}
+                                                className="w-full max-h-44 object-contain mx-auto rounded-lg border border-slate-200 bg-slate-50 cursor-pointer"
+                                                alt="Equip"
+                                            />
+                                        ) : (
+                                            <div className="h-24 flex items-center justify-center text-slate-400 border border-dashed border-slate-200 rounded-lg text-xs">
+                                                (NO PHOTO)
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* 二、異常檢測記錄 (Mobile) */}
+                                <div className="bg-slate-800 text-white font-bold text-sm px-3 py-2 border-t border-slate-800">
+                                    二、{t('abnormalInfo')}
+                                </div>
+                                <div className="divide-y divide-slate-300">
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('discoveryDate')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">Dated</span>
+                                        </div>
+                                        <div className="p-2.5 font-bold text-red-600 flex items-center">
+                                            {new Date(selectedRecord.inspectionDate).toLocaleDateString('zh-TW')}
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('abnormalCategory')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">Category</span>
+                                        </div>
+                                        <div className="p-2.5 font-bold text-red-600 break-words leading-snug flex items-center">
+                                            {selectedRecord.abnormalItems?.join('、') || 'General'}
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-[104px_1fr] divide-x divide-slate-300">
+                                        <div className="bg-slate-50 p-2.5 font-bold text-slate-700 text-xs flex flex-col justify-center">
+                                            <span>{t('inspectionResult')}</span>
+                                            <span className="text-[9px] text-slate-400 font-normal uppercase">Result</span>
+                                        </div>
+                                        <div className="p-2.5 font-bold text-red-600 break-words leading-snug flex items-center flex-wrap gap-1">
+                                            <span>{selectedRecord.abnormalValue || 'FAIL'}</span>
+                                            {(() => {
+                                                const equipment = equipmentData.find(e => e.id === selectedRecord.equipmentId);
+                                                const checkItem = equipment?.checkItems?.find(item => selectedRecord.abnormalItems?.includes(item.name));
+                                                if (checkItem && checkItem.inputType === 'number') {
+                                                    const unit = checkItem.unit || '';
+                                                    let specText = '';
+                                                    if (checkItem.thresholdMode === 'range') specText = `(標準: ${checkItem.val1}~${checkItem.val2} ${unit})`;
+                                                    else if (checkItem.thresholdMode === 'gt') specText = `(標準: > ${checkItem.val1} ${unit})`;
+                                                    else if (checkItem.thresholdMode === 'gte') specText = `(標準: ≥ ${checkItem.val1} ${unit})`;
+                                                    else if (checkItem.thresholdMode === 'lt') specText = `(標準: < ${checkItem.val1} ${unit})`;
+                                                    else if (checkItem.thresholdMode === 'lte') specText = `(標準: ≤ ${checkItem.val1} ${unit})`;
+                                                    return specText ? <span className="text-xs text-red-600">{specText}</span> : null;
+                                                }
+                                                return selectedRecord.thresholdMode ? (
+                                                    <span className="text-xs text-red-600">({selectedRecord.thresholdMode})</span>
+                                                ) : null;
+                                            })()}
+                                        </div>
+                                    </div>
+                                    <div className="p-3 bg-white">
+                                        <div className="text-xs font-bold text-slate-700 mb-1">
+                                            {t('abnormalDescription')} <span className="text-[9px] text-slate-400 font-normal uppercase">ABNORMAL DESCRIPTION</span>
+                                        </div>
+                                        <div className="p-2.5 rounded-lg bg-red-50/70 border border-red-100 text-red-700 font-bold whitespace-pre-wrap break-words leading-relaxed min-h-[2.75rem]">
+                                            {selectedRecord.abnormalReason || '---'}
+                                        </div>
+                                    </div>
+                                    <div className="p-3 bg-white">
+                                        <div className="text-xs font-bold text-red-700 mb-2 flex items-center justify-between">
+                                            <span>異常現場照片 <span className="text-[9px] text-slate-400 font-normal uppercase">ABNORMAL PHOTO</span></span>
+                                            {(selectedRecord.abnormalPhotoUrl || selectedRecord.photoUrl) && (
+                                                <span className="text-[10px] text-slate-400 font-normal">點擊圖片放大</span>
+                                            )}
+                                        </div>
+                                        {(selectedRecord.abnormalPhotoUrl || selectedRecord.photoUrl) ? (
+                                            <img
+                                                src={selectedRecord.abnormalPhotoUrl || selectedRecord.photoUrl}
+                                                onClick={() => setPreviewPhotoUrl((selectedRecord.abnormalPhotoUrl || selectedRecord.photoUrl)!)}
+                                                className="w-full max-h-48 object-contain mx-auto rounded-lg border border-red-200 bg-red-50/20 cursor-pointer"
+                                                alt="Abnormal"
+                                            />
+                                        ) : (
+                                            <div className="h-24 flex items-center justify-center text-slate-400 border border-dashed border-slate-200 rounded-lg text-xs">
+                                                (NO PHOTO)
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {/* 三、修復處理報告 (Mobile) */}
+                                <div className="bg-slate-800 text-white font-bold text-sm px-3 py-2 border-t border-slate-800">
+                                    三、{t('repairReport')}
+                                </div>
+                                <div className="divide-y divide-slate-300 bg-white">
+                                    <div className="p-3">
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                            {t('repairDate')} <span className="text-[9px] text-slate-400 font-normal uppercase">REPAIR DATE</span>
+                                            {selectedRecord.status === 'pending' && <span className="text-red-600 ml-0.5">*</span>}
+                                        </label>
+                                        {selectedRecord.status === 'fixed' ? (
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-bold text-emerald-700 text-base">
+                                                    {selectedRecord.fixedDate
+                                                        ? new Date(selectedRecord.fixedDate).toLocaleDateString('zh-TW')
+                                                        : fixedDate.replace(/-/g, '/')}
+                                                </span>
+                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-300 text-xs font-bold">
+                                                    ✓ 複檢合格 (PASS)
+                                                </span>
+                                            </div>
+                                        ) : (
+                                            <input
+                                                type="date"
+                                                value={fixedDate}
+                                                onChange={(e) => setFixedDate(e.target.value)}
+                                                style={{ fontSize: '16px' }}
+                                                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:border-slate-900 outline-none font-bold text-slate-900"
+                                            />
+                                        )}
+                                    </div>
+
+                                    <div className="p-3">
+                                        <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                                            {t('repairNotes')} <span className="text-[9px] text-slate-400 font-normal uppercase">REPAIR NOTES</span>
+                                            {selectedRecord.status === 'pending' && <span className="text-red-600 ml-0.5">*</span>}
+                                        </label>
+                                        {selectedRecord.status === 'fixed' ? (
+                                            <div className="p-2.5 rounded-lg bg-emerald-50/60 border border-emerald-200 text-emerald-800 font-bold whitespace-pre-wrap break-words leading-relaxed min-h-[3.5rem]">
+                                                {fixedNotes || selectedRecord.fixedNotes || '---'}
+                                            </div>
+                                        ) : (
+                                            <div className="space-y-2">
+                                                <select
+                                                    className="w-full text-xs font-semibold border border-slate-300 rounded-lg px-2.5 py-2 bg-slate-50 text-slate-700 focus:border-slate-900 outline-none"
+                                                    onChange={handleQuickTextSelect}
+                                                    defaultValue=""
+                                                    style={{ fontSize: '16px' }}
+                                                >
+                                                    <option value="" disabled>{t('quickFixTemplate')}</option>
+                                                    {QUICK_FIX_TEMPLATES.map((tpl, i) => (
+                                                        <option key={i} value={tpl}>{tpl}</option>
+                                                    ))}
+                                                </select>
+                                                <textarea
+                                                    value={fixedNotes}
+                                                    onChange={(e) => setFixedNotes(e.target.value)}
+                                                    placeholder={t('repairNotesPlaceholder')}
+                                                    rows={3}
+                                                    style={{ fontSize: '16px' }}
+                                                    className="w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg focus:border-slate-900 outline-none resize-y leading-relaxed text-slate-900"
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <div className="p-3">
+                                        <div className="text-xs font-bold text-emerald-800 mb-2 flex items-center justify-between">
+                                            <span>
+                                                改善後照片 <span className="text-[9px] text-slate-400 font-normal uppercase">REPAIR PHOTO</span>
+                                                {selectedRecord.status === 'pending' && <span className="text-red-600 ml-0.5">*</span>}
+                                            </span>
+                                            {(fixedPhotoUrl || selectedRecord.fixedPhotoUrl) && (
+                                                <span className="text-[10px] text-slate-400 font-normal">點擊圖片放大</span>
+                                            )}
+                                        </div>
+                                        {(fixedPhotoUrl || selectedRecord.fixedPhotoUrl) ? (
+                                            <div className="space-y-2 text-center">
+                                                <img
+                                                    src={fixedPhotoUrl || selectedRecord.fixedPhotoUrl}
+                                                    onClick={() => setPreviewPhotoUrl((fixedPhotoUrl || selectedRecord.fixedPhotoUrl)!)}
+                                                    className="w-full max-h-48 object-contain mx-auto rounded-lg border border-emerald-200 bg-emerald-50/20 cursor-pointer"
+                                                    alt="Repair"
+                                                />
+                                                {selectedRecord.status === 'pending' && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setFixedPhotoUrl('')}
+                                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg text-xs font-bold transition-colors"
+                                                    >
+                                                        <Trash2 className="w-3.5 h-3.5" /> 移除重拍
+                                                    </button>
+                                                )}
+                                            </div>
+                                        ) : selectedRecord.status === 'pending' ? (
+                                            <label className={`h-32 flex flex-col items-center justify-center gap-2 px-3 text-emerald-700 bg-emerald-50/60 active:bg-emerald-100 border-2 border-dashed border-emerald-400 rounded-xl cursor-pointer transition-colors ${isUploadingFixedPhoto ? 'opacity-60 pointer-events-none' : ''}`}>
+                                                {isUploadingFixedPhoto ? (
+                                                    <>
+                                                        <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                                                        <span className="text-xs font-bold">照片上傳中...</span>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Camera className="w-6 h-6 text-emerald-600" />
+                                                        <span className="text-xs font-extrabold text-center leading-snug">點擊拍攝或上傳改善後照片（必填）</span>
+                                                    </>
+                                                )}
+                                                <input
+                                                    type="file"
+                                                    accept="image/*"
+                                                    onChange={handleFixedPhotoUpload}
+                                                    className="hidden"
+                                                    disabled={isUploadingFixedPhoto}
+                                                />
+                                            </label>
+                                        ) : (
+                                            <div className="h-24 flex items-center justify-center text-slate-400 border border-dashed border-slate-200 rounded-lg text-xs">
+                                                (NO PHOTO)
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* ==================== 桌機版與列印專用 A4 標準三聯表格 (>= 640px 或列印 PDF 時顯示) ==================== */}
+                            <div className="hidden sm:block print:block">
                             {/* Section I: Basic Info */}
                             <table className="strict-table">
                                 <colgroup>
@@ -840,39 +1117,42 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                     </tr>
                                 </tbody>
                             </table>
+                            </div>
 
                             {/* Footer Signatures */}
-                            <div className="flex justify-between items-end mt-4 px-2">
+                            <div className="grid grid-cols-2 sm:flex sm:justify-between items-end gap-4 mt-5 sm:mt-4 px-1 sm:px-2">
                                 <div className="text-center">
-                                    <span className="font-bold text-sm">{t('technicianSig')}：</span>
-                                    <div className="text-[9px] text-gray-400 font-normal uppercase">Technician Signature</div>
-                                    <div className="signature-line mt-1" />
+                                    <span className="font-bold text-xs sm:text-sm">{t('technicianSig')}：</span>
+                                    <div className="text-[8px] sm:text-[9px] text-gray-400 font-normal uppercase">Technician Signature</div>
+                                    <div className="border-b-[1.5px] border-slate-800 w-full max-w-[140px] mx-auto mt-5 sm:mt-1 h-2" />
                                 </div>
                                 <div className="text-center">
-                                    <span className="font-bold text-sm">{t('supervisorSig')}：</span>
-                                    <div className="text-[9px] text-gray-400 font-normal uppercase">Supervisor Signature</div>
-                                    <div className="signature-line mt-1" />
+                                    <span className="font-bold text-xs sm:text-sm">{t('supervisorSig')}：</span>
+                                    <div className="text-[8px] sm:text-[9px] text-gray-400 font-normal uppercase">Supervisor Signature</div>
+                                    <div className="border-b-[1.5px] border-slate-800 w-full max-w-[140px] mx-auto mt-5 sm:mt-1 h-2" />
                                 </div>
                             </div>
 
                             {/* Submit Button (Screen Only) */}
                             {selectedRecord.status === 'pending' && (
-                                <div className="mt-4 mb-2 no-print flex flex-col items-center gap-2">
+                                <div className="mt-5 mb-2 no-print flex flex-col items-center gap-2.5">
                                     {(!fixedDate || !fixedNotes.trim() || !(fixedPhotoUrl || selectedRecord.fixedPhotoUrl)) && (
-                                        <p className="text-xs font-bold text-red-600 flex items-center gap-1">
-                                            <AlertTriangle className="w-3.5 h-3.5" />
-                                            請完成必填項目後送出：
-                                            {[
-                                                !fixedDate ? '「修復完成日期」' : '',
-                                                !fixedNotes.trim() ? '「修復處置說明」' : '',
-                                                !(fixedPhotoUrl || selectedRecord.fixedPhotoUrl) ? '「改善後照片」' : ''
-                                            ].filter(Boolean).join('、')}
+                                        <p className="text-xs font-bold text-red-600 flex items-start sm:items-center justify-center gap-1 text-center leading-relaxed px-2">
+                                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 sm:mt-0" />
+                                            <span>
+                                                請完成必填項目後送出：
+                                                {[
+                                                    !fixedDate ? '「修復完成日期」' : '',
+                                                    !fixedNotes.trim() ? '「修復處置說明」' : '',
+                                                    !(fixedPhotoUrl || selectedRecord.fixedPhotoUrl) ? '「改善後照片」' : ''
+                                                ].filter(Boolean).join('、')}
+                                            </span>
                                         </p>
                                     )}
                                     <button
                                         onClick={handleSubmit}
                                         disabled={isSubmitting || isUploadingFixedPhoto || !fixedDate || !fixedNotes.trim() || !(fixedPhotoUrl || selectedRecord.fixedPhotoUrl)}
-                                        className="px-8 py-2.5 bg-slate-800 text-white hover:bg-slate-900 font-bold rounded-xl shadow-lg transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 cursor-pointer"
+                                        className="w-full sm:w-auto px-8 py-3 sm:py-2.5 bg-slate-800 text-white hover:bg-slate-900 font-bold rounded-xl shadow-lg transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
                                     >
                                         {isSubmitting ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <CheckCircle className="w-4 h-4" />}
                                         {t('confirmSubmit')}
@@ -886,9 +1166,9 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
 
                 </div>
             ) : (
-                // 列表頁面 (保持不變)
-                <div className="flex flex-col h-full bg-gradient-to-br from-slate-200/90 via-slate-100 to-zinc-200/80 relative text-slate-800">
-                    <div className="bg-white/95 backdrop-blur-md shadow-sm border-b border-slate-300/80 sticky top-0 z-40">
+                // 列表頁面
+                <div className="flex flex-col h-full min-h-0 bg-gradient-to-br from-slate-200/90 via-slate-100 to-zinc-200/80 relative text-slate-800">
+                    <div className="bg-white/95 backdrop-blur-md shadow-sm border-b border-slate-300/80 shrink-0 z-40">
                         <div className="max-w-7xl mx-auto px-4 py-2 sm:py-3">
                             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                                 <div className="flex items-center gap-2.5">
@@ -943,7 +1223,7 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                         </div>
                     </div>
 
-                    <div className="flex-1 overflow-y-auto p-4 sm:p-6 custom-scrollbar">
+                    <div className="flex-1 min-h-0 overflow-y-auto p-3.5 pb-20 sm:p-6 sm:pb-12 custom-scrollbar overscroll-contain">
                         <div className="max-w-4xl mx-auto">
                             {/* 異常複檢閉環流程條 */}
                             <div className="mb-4 px-4 py-2.5 rounded-xl bg-gradient-to-r from-slate-800 via-slate-900 to-slate-800 text-slate-100 shadow-md border border-slate-700/80 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1017,19 +1297,19 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                                 <div className="flex-1 flex flex-col">
                                                     <div className="flex items-start justify-between gap-4">
                                                         <div className="flex-1">
-                                                            <div className="flex items-center gap-2 mb-2">
-                                                                <span className={`px-2 py-0.5 text-xs font-bold rounded-md ${viewMode === 'pending'
+                                                            <div className="flex flex-wrap items-center gap-2 mb-2">
+                                                                <span className={`px-2 py-0.5 text-xs font-bold rounded-md shrink-0 ${viewMode === 'pending'
                                                                     ? 'bg-orange-100 text-orange-700'
                                                                     : 'bg-green-100 text-green-700'
                                                                     }`}>
                                                                     {viewMode === 'pending' ? t('pendingRecheck') : t('completedRecheck')}
                                                                 </span>
-                                                                <h3 className={`font-bold text-slate-800 text-lg transition-colors ${viewMode === 'pending' ? 'group-hover:text-orange-600' : 'group-hover:text-green-600'
+                                                                <h3 className={`font-bold text-slate-800 text-base sm:text-lg transition-colors break-words ${viewMode === 'pending' ? 'group-hover:text-orange-600' : 'group-hover:text-green-600'
                                                                     }`}>
                                                                     {record.equipmentName}
                                                                 </h3>
                                                                 {record.barcode && (
-                                                                    <span className="text-sm text-slate-500 font-mono bg-slate-100 px-1 rounded">
+                                                                    <span className="text-xs sm:text-sm text-slate-500 font-mono bg-slate-100 px-1.5 py-0.5 rounded shrink-0">
                                                                         {record.barcode}
                                                                     </span>
                                                                 )}

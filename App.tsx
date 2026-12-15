@@ -423,7 +423,7 @@ const App: React.FC = () => {
   const isAdmin = user.role === 'admin' || user.email?.toLowerCase() === 'b28803078@gmail.com';
 
   return (
-    <div className="h-screen w-full bg-slate-50 relative overflow-hidden flex flex-col font-sans">
+    <div className="h-screen h-[100dvh] w-full bg-slate-50 relative overflow-hidden flex flex-col font-sans">
       <Suspense fallback={<LoadingFallback />}>
         <Routes>
           <Route path="/" element={

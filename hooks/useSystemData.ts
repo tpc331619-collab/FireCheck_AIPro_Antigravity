@@ -161,21 +161,41 @@ export const HISTORY_KEYS = {
 export function useHistoryReports(user: UserProfile, year: number, options?: { enabled?: boolean; withItems?: boolean }) {
     const queryClient = useQueryClient();
     const queryKey = HISTORY_KEYS.all(user.uid, user.currentOrganizationId, year);
-    const cacheKey = `rq_hist_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}_${year}`;
+    // v2 cache key 自動淘汰舊版含重複子集合項目的 localStorage 快取，觸發雲端重新載入與自動去重清理
+    const cacheKey = `rq_hist_v2_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}_${year}`;
     const withItems = options?.withItems !== false;
     const withItemsRef = useRef(withItems);
     withItemsRef.current = withItems;
 
+    const sanitizeReportItems = (list: any[]): any[] => {
+        if (!Array.isArray(list)) return list;
+        return list.map((r) => {
+            if (!r || !Array.isArray(r.items) || r.items.length <= 1) return r;
+            const byEq = new Map<string, any>();
+            for (const item of r.items) {
+                if (!item) continue;
+                const k = String(item.equipmentId || item.barcode || item.id || '').trim();
+                if (!k) continue;
+                const prev = byEq.get(k);
+                if (!prev || (item.lastUpdated || 0) >= (prev.lastUpdated || 0)) {
+                    byEq.set(k, item);
+                }
+            }
+            return byEq.size === r.items.length ? r : { ...r, items: Array.from(byEq.values()) };
+        });
+    };
+
     const mergePreservingCachedItems = (incoming: any[]): any[] => {
-        if (withItemsRef.current) return incoming;
+        const cleanIncoming = sanitizeReportItems(incoming);
+        if (withItemsRef.current) return cleanIncoming;
         const prev = queryClient.getQueryData<any[]>(queryKey);
-        if (!Array.isArray(prev) || prev.length === 0) return incoming;
+        if (!Array.isArray(prev) || prev.length === 0) return cleanIncoming;
         const prevById = new Map<string, any>();
-        prev.forEach((p) => {
+        sanitizeReportItems(prev).forEach((p) => {
             if (p?.id && Array.isArray(p.items)) prevById.set(p.id, p);
         });
-        if (prevById.size === 0) return incoming;
-        return incoming.map((r) => {
+        if (prevById.size === 0) return cleanIncoming;
+        return cleanIncoming.map((r) => {
             if (Array.isArray(r.items)) return r;
             const old = prevById.get(r.id);
             if (
@@ -252,7 +272,7 @@ export function useHistoryReports(user: UserProfile, year: number, options?: { e
         };
     }, [user.uid, user.currentOrganizationId, year, options?.enabled, cacheKey, queryClient]);
 
-    // 當使用者點開「歷史資料」或輸入快速搜尋 (withItems 由 false 轉 true) 時，按需補齊未載入的 items 子集合
+    // 當使用者點開「歷史資料」或「設備電子履歷快查卡」(withItems 為 true) 時，按需補齊未載入的 items 子集合
     useEffect(() => {
         if (!withItems || options?.enabled === false || !user.uid) return;
         const current = queryClient.getQueryData<any[]>(queryKey);
@@ -262,13 +282,14 @@ export function useHistoryReports(user: UserProfile, year: number, options?: { e
         let cancelled = false;
         StorageService.ensureReportsHydrated(year, current).then((hydrated) => {
             if (cancelled) return;
-            writeCache(cacheKey, hydrated);
-            queryClient.setQueryData(queryKey, hydrated);
+            const cleanHydrated = sanitizeReportItems(hydrated);
+            writeCache(cacheKey, cleanHydrated);
+            queryClient.setQueryData(queryKey, cleanHydrated);
         });
         return () => {
             cancelled = true;
         };
-    }, [withItems, user.uid, user.currentOrganizationId, year, options?.enabled, cacheKey, queryClient]);
+    }, [withItems, queryResult.data, user.uid, user.currentOrganizationId, year, options?.enabled, cacheKey, queryClient]);
 
     return queryResult;
 }

@@ -129,22 +129,24 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
     const startItem = (currentPage - 1) * itemsPerPage + 1;
     const endItem = Math.min(currentPage * itemsPerPage, sortedData.length);
 
+    const getRowKey = (item: HistoryItem) => `${item.reportId}_${item.equipmentId}`;
+
     // Batch Selection Handlers
     const toggleSelectAll = () => {
         if (selectedItems.size === paginatedData.length) {
             setSelectedItems(new Set());
         } else {
-            const newSelected = new Set(paginatedData.map(item => item.equipmentId));
+            const newSelected = new Set(paginatedData.map(item => getRowKey(item)));
             setSelectedItems(newSelected);
         }
     };
 
-    const toggleSelectItem = (id: string) => {
+    const toggleSelectItem = (rowKey: string) => {
         const newSelected = new Set(selectedItems);
-        if (newSelected.has(id)) {
-            newSelected.delete(id);
+        if (newSelected.has(rowKey)) {
+            newSelected.delete(rowKey);
         } else {
-            newSelected.add(id);
+            newSelected.add(rowKey);
         }
         setSelectedItems(newSelected);
     };
@@ -152,7 +154,7 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
     const handleBatchDeleteClick = () => {
         if (!onBatchDelete) return;
 
-        const itemsToDelete = data.filter(item => selectedItems.has(item.equipmentId));
+        const itemsToDelete = data.filter(item => selectedItems.has(getRowKey(item)));
 
         if (window.confirm(`確定要刪除選取的 ${itemsToDelete.length} 筆紀錄嗎?\n(此動作無法復原)`)) {
             onBatchDelete(itemsToDelete);
@@ -266,13 +268,14 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
         switch (key) {
             case 'index':
                 if (isAdmin && onBatchDelete) {
+                    const rowKey = getRowKey(row);
                     return (
-                        <td key={`select-${row.equipmentId}`} className="px-4 py-3.5 text-center">
+                        <td key={`select-${rowKey}`} className="px-4 py-3.5 text-center">
                             <button
-                                onClick={(e) => { e.stopPropagation(); toggleSelectItem(row.equipmentId); }}
+                                onClick={(e) => { e.stopPropagation(); toggleSelectItem(rowKey); }}
                                 className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-blue-600 transition-colors"
                             >
-                                {selectedItems.has(row.equipmentId) ? (
+                                {selectedItems.has(rowKey) ? (
                                     <CheckSquare className="w-5 h-5 text-blue-600" />
                                 ) : (
                                     <Square className="w-5 h-5" />

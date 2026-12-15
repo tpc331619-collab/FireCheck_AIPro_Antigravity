@@ -217,9 +217,29 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
 
         entries.sort((a, b) => b.date - a.date);
 
+        // 依「同一曆日 (YYYY-MM-DD)」去重（保留時間最新或含異常/修復資訊最完整的一筆），避免歷史同日重複單或舊版重複子集合造成時間軸雙筆
+        const dedupedByDay = new Map<string, TimelineEntry>();
+        const rankStatus = (s: TimelineEntry['status']) => (s === 'FIXED' ? 3 : s === 'ABNORMAL' ? 2 : 1);
+        for (const entry of entries) {
+            const d = new Date(entry.date);
+            const dayKey = !isNaN(d.getTime())
+                ? `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
+                : String(entry.date);
+            const existing = dedupedByDay.get(dayKey);
+            if (!existing) {
+                dedupedByDay.set(dayKey, entry);
+            } else if (
+                rankStatus(entry.status) > rankStatus(existing.status) ||
+                (rankStatus(entry.status) === rankStatus(existing.status) && entry.date > existing.date)
+            ) {
+                dedupedByDay.set(dayKey, entry);
+            }
+        }
+        const uniqueTimeline = Array.from(dedupedByDay.values()).sort((a, b) => b.date - a.date);
+
         return {
-            timeline: entries,
-            totalMatches: entries.length,
+            timeline: uniqueTimeline,
+            totalMatches: uniqueTimeline.length,
             hasPendingAbnormal: pendingAbnormal
         };
     }, [equipment, reports, abnormalRecords]);
@@ -488,12 +508,13 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                                             {entry.checkResults && entry.checkResults.length > 0 && (
                                                 <div className="flex flex-wrap gap-1.5 mt-2">
                                                     {entry.checkResults.map((cr, cIdx) => {
+                                                        const rawVal: unknown = cr.value;
                                                         const valDisplay =
-                                                            cr.value === 'true' || cr.value === 'Normal' || cr.value === 'Pass'
-                                                                ? '合格'
-                                                                : cr.value === 'false' || cr.value === 'Abnormal' || cr.value === 'Fail'
+                                                            rawVal === true || rawVal === 'true' || rawVal === 'Normal' || rawVal === 'Pass'
+                                                                ? '正常'
+                                                                : rawVal === false || rawVal === 'false' || rawVal === 'Abnormal' || rawVal === 'Fail'
                                                                 ? '異常'
-                                                                : `${cr.value}${cr.unit ? ` ${cr.unit}` : ''}`;
+                                                                : `${rawVal}${cr.unit ? ` ${cr.unit}` : ''}`;
                                                         return (
                                                             <span
                                                                 key={cIdx}
@@ -622,9 +643,9 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                     )}
                 </div>
 
-                {/* Footer Action Buttons */}
-                <div className="p-4 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-2">
+                {/* Footer Action Buttons（手機版單列不重疊、不截字） */}
+                <div className="p-3 sm:p-4 bg-white border-t border-slate-200 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                         {onViewFullHistory && (
                             <button
                                 onClick={() => {
@@ -632,10 +653,11 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                                     onClose();
                                     onViewFullHistory(code);
                                 }}
-                                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                                className="px-2.5 sm:px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-colors shrink-0 cursor-pointer"
                             >
-                                <History className="w-4 h-4" />
-                                <span>查看完整歷史表格</span>
+                                <History className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                                <span className="sm:hidden">完整歷史</span>
+                                <span className="hidden sm:inline">查看完整歷史表格</span>
                             </button>
                         )}
                         {canEdit && onEditEquipment && (
@@ -644,30 +666,32 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                                     onClose();
                                     onEditEquipment(equipment);
                                 }}
-                                className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors"
+                                className="px-2.5 sm:px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-colors shrink-0 cursor-pointer"
                             >
-                                <Edit2 className="w-4 h-4" />
-                                <span>編輯設備</span>
+                                <Edit2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                                <span className="sm:hidden">編輯</span>
+                                <span className="hidden sm:inline">編輯設備</span>
                             </button>
                         )}
                     </div>
 
-                    <div className="flex items-center gap-2 ml-auto">
+                    <div className="flex items-center gap-1.5 sm:gap-2 ml-auto shrink-0">
                         {onStartInspection && (
                             <button
                                 onClick={() => {
                                     onClose();
                                     onStartInspection(equipment);
                                 }}
-                                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md shadow-blue-200 transition-all"
+                                className="px-3 sm:px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 sm:gap-1.5 shadow-md shadow-blue-200 transition-all cursor-pointer"
                             >
-                                <ClipboardCheck className="w-4 h-4" />
-                                <span>前往檢查此設備</span>
+                                <ClipboardCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                                <span className="sm:hidden">前往檢查</span>
+                                <span className="hidden sm:inline">前往檢查此設備</span>
                             </button>
                         )}
                         <button
                             onClick={onClose}
-                            className="px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition-colors"
+                            className="px-3 sm:px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
                         >
                             關閉
                         </button>
