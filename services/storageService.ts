@@ -292,8 +292,31 @@ export const StorageService = {
     }
   },
 
+  /**
+   * 按需補齊尚未載入 items 子集合的報表清單（並自動套用同報表 equipmentId 去重）
+   */
+  async ensureReportsHydrated(year: number | undefined, reports: InspectionReport[]): Promise<InspectionReport[]> {
+    if (!Array.isArray(reports) || reports.length === 0) return [];
+    const targetYear = year || new Date().getFullYear();
+    const collectionName = `reports_${targetYear}`;
+    const cloned = reports.map((r) => ({ ...r }));
+    const missing = cloned.filter((r) => !Array.isArray(r.items));
+    if (db && missing.length > 0) {
+      await hydrateReportsItemsCached(collectionName, missing);
+    }
+    return cloned.map((r) =>
+      Array.isArray(r.items) ? { ...r, items: dedupeInspectionItems(r.items) } : r
+    );
+  },
+
   // Real-time subscription for Reports
-  subscribeToReports(userId: string, year: number | undefined, callback: (reports: InspectionReport[]) => void, organizationId?: string | null): () => void {
+  subscribeToReports(
+    userId: string,
+    year: number | undefined,
+    callback: (reports: InspectionReport[]) => void,
+    organizationId?: string | null,
+    withItems: boolean = true
+  ): () => void {
     if (!db) return () => { };
 
     let unsubscribe: () => void = () => { };
@@ -350,8 +373,10 @@ export const StorageService = {
             }
           }
 
-          // 增量快取載入 items：未變更的歷史報表 0ms 命中記憶體快取
-          await hydrateReportsItemsCached(collectionName, reports, forceIds);
+          // 首頁僅需標頭與 stats 時可略過整年度子集合讀取；需要細項時增量快取載入 items
+          if (withItems) {
+            await hydrateReportsItemsCached(collectionName, reports, forceIds);
+          }
 
           if (!isCancelled) {
             callback(reports.sort((a, b) => b.date - a.date));

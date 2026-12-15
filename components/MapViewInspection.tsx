@@ -7,7 +7,12 @@ import { getFrequencyStatus, getNextInspectionDate } from '../utils/inspectionUt
 import { useLanguage } from '../contexts/LanguageContext';
 import { useLightSettings, useAbnormalRecords, HISTORY_KEYS, EQUIPMENT_KEYS } from '../hooks/useSystemData';
 import CustomAlertModal from './CustomAlertModal';
-import { getLedStyle, LABEL_HALO_STYLE } from '../utils/markerStyle';
+import {
+    getLedStyle,
+    computeSmartLabelPlacements,
+    getLabelWrapperProps,
+    ExtraLabelObstacle,
+} from '../utils/markerStyle';
 import { useQueryClient } from '@tanstack/react-query';
 
 interface MapViewInspectionProps {
@@ -1293,8 +1298,11 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         (marker && markerDisplayPos[marker.id]) || (marker ? { x: marker.x, y: marker.y } : { x: 0, y: 0 });
 
     const renderedMapW = (baseMapSize?.w || 360) * zoom;
+    const renderedMapH = (baseMapSize?.h || 260) * zoom;
+    const layoutMapW = Math.max(240, Math.round(renderedMapW / 16) * 16);
+    const layoutMapH = Math.max(180, Math.round(renderedMapH / 16) * 16);
     const isMobileViewport = viewportSize.w > 0 && viewportSize.w < 640;
-    // 桌機放大 >= 150%、手機放大 >= 220%（含點擊「聚焦 240%」）自動展開為滿版燈號色塊微標籤
+    // 桌機放大 >= 150%、手機放大 >= 220%（含點擊「聚焦 240%」）自動展開編號標籤
     const autoExpandLabels = isMobileViewport ? zoom >= 2.2 : zoom >= 1.5;
     const mapSizeTier: 'compact' | 'normal' | 'large' =
         renderedMapW < 620 ? 'compact' : renderedMapW < 1750 ? 'normal' : 'large';
@@ -1311,54 +1319,170 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             ? inspectionRoute[routeStepIndex + 1] || null
             : activeTarget || null;
 
+        // 預先整理所有標記狀態與尺寸，供智慧防重疊編號排版統一計算
+        const markerRenderList = currentMap.markers.map((marker) => {
+            const isInteractable = !!marker.equipmentId;
+            const isCurrentPos =
+                isNavActive &&
+                !!userLocation &&
+                (userLocation.markerId === marker.id ||
+                    (Math.abs(userLocation.x - marker.x) < 0.01 &&
+                        Math.abs(userLocation.y - marker.y) < 0.01));
+            const isNextTarget =
+                isNavActive &&
+                !!userLocation &&
+                showRouteGuide &&
+                singleNextStop?.marker.id === marker.id &&
+                !isCurrentPos;
+            const pos = getPos(marker);
+            const { bg, isGreenDone } = getMarkerResolvedColors(marker);
+            const shouldDim = dimCompletedMarkers && isGreenDone && !isNextTarget && !isCurrentPos;
+            const eqInfo = marker.equipmentId
+                ? equipmentByBarcode.get(marker.equipmentId)
+                : undefined;
+
+            const showCodeLabel =
+                !!marker.equipmentId &&
+                (markerLabelMode === 'on' ||
+                    (markerLabelMode === 'auto' &&
+                        (autoExpandLabels || isCurrentPos || isNextTarget)));
+
+            const rawSize = marker.size || currentMap.markerSize || 'medium';
+            const markerSizeKey = typeof rawSize === 'string' ? rawSize : 'medium';
+
+            const dotSizeClass =
+                markerSizeKey === 'tiny'
+                    ? 'w-2 h-2'
+                    : markerSizeKey === 'small'
+                        ? 'w-2.5 h-2.5'
+                        : markerSizeKey === 'large'
+                            ? 'w-3.5 h-3.5'
+                            : markerSizeKey === 'huge'
+                                ? 'w-4 h-4'
+                                : isCompactMap
+                                    ? 'w-2.5 h-2.5'
+                                    : 'w-2.5 h-2.5 sm:w-3 sm:h-3';
+
+            const dotRadiusPx =
+                markerSizeKey === 'tiny'
+                    ? 4
+                    : markerSizeKey === 'small'
+                        ? 5
+                        : markerSizeKey === 'large'
+                            ? 7
+                            : markerSizeKey === 'huge'
+                                ? 8
+                                : isCompactMap || isMobileViewport
+                                    ? 5
+                                    : 6;
+
+            const labelFontSizePx =
+                markerSizeKey === 'tiny'
+                    ? 8
+                    : markerSizeKey === 'small'
+                        ? 9
+                        : markerSizeKey === 'large'
+                            ? 11
+                            : markerSizeKey === 'huge'
+                                ? 12
+                                : mapSizeTier === 'large'
+                                    ? 11
+                                    : isCompactMap
+                                        ? 9
+                                        : 10;
+
+            const labelTextClass =
+                labelFontSizePx <= 8
+                    ? 'text-[8px]'
+                    : labelFontSizePx === 9
+                        ? 'text-[9px]'
+                        : labelFontSizePx === 11
+                            ? 'text-[11px]'
+                            : labelFontSizePx >= 12
+                                ? 'text-[12px]'
+                                : 'text-[10px]';
+
+            return {
+                marker,
+                isInteractable,
+                isCurrentPos,
+                isNextTarget,
+                pos,
+                bg,
+                shouldDim,
+                eqInfo,
+                showCodeLabel,
+                dotSizeClass,
+                dotRadiusPx,
+                labelFontSizePx,
+                labelTextClass,
+            };
+        });
+
+        const extraObstacles: ExtraLabelObstacle[] = [];
+        if (isNavActive && userLocation) {
+            const uPos =
+                (userLocation.markerId && markerDisplayPos[userLocation.markerId]) || userLocation;
+            extraObstacles.push({
+                x: uPos.x,
+                y: uPos.y,
+                offsetXPx: -28,
+                offsetYPx: badgeOffsetY - 10,
+                wPx: 56,
+                hPx: 20,
+            });
+        }
+        if (
+            isNavActive &&
+            showRouteGuide &&
+            userLocation &&
+            singleNextStop &&
+            singleNextStop.marker.id !== userLocation.markerId
+        ) {
+            const nPos = getPos(singleNextStop.marker);
+            extraObstacles.push({
+                x: nPos.x,
+                y: nPos.y,
+                offsetXPx: -24,
+                offsetYPx: -badgeOffsetY - 10,
+                wPx: 48,
+                hPx: 20,
+            });
+        }
+
+        const labelPlacements = computeSmartLabelPlacements(
+            markerRenderList.map((m) => ({
+                id: m.marker.id,
+                x: m.pos.x,
+                y: m.pos.y,
+                label: m.marker.equipmentId || '',
+                showLabel: m.showCodeLabel,
+                dotRadiusPx: m.dotRadiusPx,
+                fontSizePx: m.labelFontSizePx,
+                priority: m.isCurrentPos ? 20 : m.isNextTarget ? 15 : m.shouldDim ? -5 : 0,
+            })),
+            layoutMapW,
+            layoutMapH,
+            rotation,
+            extraObstacles
+        );
+
         return (
             <>
-                {/* Markers（A+B 結合版：全圖高對比發光燈號圓點；導引目標／放大達門檻／開啟編號時展開為描邊懸浮編號） */}
-                {currentMap.markers.map(marker => {
-                    const isInteractable = !!marker.equipmentId;
-                    const isNextTarget =
-                        isNavActive &&
-                        (activeTarget?.marker.id === marker.id ||
-                            (showRouteGuide && singleNextStop?.marker.id === marker.id));
-                    const isCurrentPos = isNavActive && !!userLocation && (userLocation.markerId === marker.id || (Math.abs(userLocation.x - marker.x) < 0.01 && Math.abs(userLocation.y - marker.y) < 0.01));
-                    const pos = getPos(marker);
-                    const { bg, isGreenDone } = getMarkerResolvedColors(marker);
-                    const shouldDim = dimCompletedMarkers && isGreenDone && !isNextTarget && !isCurrentPos;
-                    const eqInfo = marker.equipmentId ? equipmentByBarcode.get(marker.equipmentId) : undefined;
-
-                    const showCodeLabel =
-                        markerLabelMode === 'on' ||
-                        (markerLabelMode === 'auto' && (autoExpandLabels || isCurrentPos || isNextTarget));
-
-                    const rawSize = marker.size || currentMap.markerSize || 'medium';
-                    const markerSizeKey = typeof rawSize === 'string' ? rawSize : 'medium';
-
-                    const dotSizeClass =
-                        markerSizeKey === 'tiny'
-                            ? 'w-2 h-2'
-                            : markerSizeKey === 'small'
-                                ? 'w-2.5 h-2.5'
-                                : markerSizeKey === 'large'
-                                    ? 'w-3.5 h-3.5'
-                                    : markerSizeKey === 'huge'
-                                        ? 'w-4 h-4'
-                                        : isCompactMap
-                                            ? 'w-2.5 h-2.5'
-                                            : 'w-[11px] h-[11px] sm:w-3 sm:h-3';
-
-                    const labelTextClass =
-                        markerSizeKey === 'tiny'
-                            ? 'text-[6px]'
-                            : markerSizeKey === 'small'
-                                ? 'text-[7px]'
-                                : markerSizeKey === 'large'
-                                    ? 'text-[10px]'
-                                    : markerSizeKey === 'huge'
-                                        ? 'text-[11.5px]'
-                                        : mapSizeTier === 'large'
-                                            ? 'text-[10px]'
-                                            : 'text-[8.5px]';
-
+                {/* 1. 圓點燈號層 */}
+                {markerRenderList.map((m) => {
+                    const {
+                        marker,
+                        isInteractable,
+                        isCurrentPos,
+                        isNextTarget,
+                        pos,
+                        bg,
+                        shouldDim,
+                        eqInfo,
+                        showCodeLabel,
+                        dotSizeClass,
+                    } = m;
                     return (
                         <button
                             key={`${marker.id}-${renderKey}`}
@@ -1381,23 +1505,55 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 <span className="pointer-events-none absolute -inset-[5px] rounded-full border-[1.5px] border-red-600 shadow-[0_0_6px_rgba(220,38,38,0.85)] animate-pulse" />
                             )}
                             {isNextTarget && (
-                                <span className="pointer-events-none absolute -inset-[5px] rounded-full border-[1.5px] border-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.95)] animate-pulse" />
+                                <span className="pointer-events-none absolute -inset-[5px] rounded-full border-[1.5px] border-blue-600 shadow-[0_0_6px_rgba(37,99,235,0.85)] animate-pulse" />
                             )}
-                            {showCodeLabel ? (
+                            {!showCodeLabel && marker.equipmentId && (
                                 <span
-                                    className={`pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-[3px] font-black leading-none tracking-tighter whitespace-nowrap text-slate-900 ${labelTextClass}`}
-                                    style={LABEL_HALO_STYLE}
+                                    key="hover-tip"
+                                    className="pointer-events-none hidden sm:group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-1.5 py-0.5 rounded bg-slate-900/95 text-white text-[10px] font-extrabold shadow-lg whitespace-nowrap z-50"
                                 >
                                     {marker.equipmentId}
+                                    {eqInfo?.name ? ` · ${eqInfo.name}` : ''}
                                 </span>
-                            ) : (
-                                marker.equipmentId && (
-                                    <span className="pointer-events-none hidden sm:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-1.5 py-0.5 rounded bg-slate-900/95 text-white text-[10px] font-extrabold shadow-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
-                                        {marker.equipmentId}{eqInfo?.name ? ` · ${eqInfo.name}` : ''}
-                                    </span>
-                                )
                             )}
                         </button>
+                    );
+                })}
+
+                {/* 2. 智慧防重疊清晰編號微標籤層（獨立高於一般圓點 z-[26]，遮蔽底圖 CAD 黑線且絕不被鄰點圓點蓋字） */}
+                {markerRenderList.map((m) => {
+                    if (!m.showCodeLabel || !m.marker.equipmentId) return null;
+                    const dir = labelPlacements[m.marker.id] || 'right';
+                    const wrapperProps = getLabelWrapperProps(dir, m.dotRadiusPx);
+                    return (
+                        <div
+                            key={`code-anchor-${m.marker.id}-${renderKey}`}
+                            className={`absolute w-0 h-0 pointer-events-none ${m.isCurrentPos || m.isNextTarget ? 'z-[31]' : 'z-[26]'} ${m.shouldDim ? 'opacity-25' : ''}`}
+                            style={{
+                                left: `${m.pos.x}%`,
+                                top: `${m.pos.y}%`,
+                                transform: rotation ? `rotate(${-rotation}deg)` : undefined,
+                            }}
+                        >
+                            <div className={wrapperProps.className} style={wrapperProps.style}>
+                                <span
+                                    onClick={
+                                        m.isInteractable
+                                            ? () => handleMarkerClick(m.marker)
+                                            : undefined
+                                    }
+                                    className={`px-1 py-[1px] rounded-[3px] bg-white/95 font-bold leading-tight tracking-tight whitespace-nowrap select-none shadow-[0_1px_2px_rgba(15,23,42,0.14)] border ${
+                                        m.isCurrentPos
+                                            ? 'border-red-500 text-red-950'
+                                            : m.isNextTarget
+                                                ? 'border-blue-500 text-blue-950'
+                                                : 'border-slate-300/90 text-slate-900'
+                                    } ${m.isInteractable ? 'pointer-events-auto cursor-pointer hover:border-blue-600 hover:bg-blue-50' : ''} ${m.labelTextClass}`}
+                                >
+                                    {m.marker.equipmentId}
+                                </span>
+                            </div>
+                        </div>
                     );
                 })}
 
@@ -1436,49 +1592,24 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     );
                 })()}
 
-                {/* 站點指標徽章（僅標示當前待檢與單一「下一站」，不顯示全場所有站號） */}
-                {isNavActive && activeTarget && (() => {
-                    const aPos = getPos(activeTarget.marker);
-                    const isAtCurrentSpot = activeTarget.marker.id === userLocation?.markerId;
+                {/* 站點指標徽章（僅在開啟引導且有下一站時顯示單一「下一站」，移除多餘的「當前待檢」） */}
+                {isNavActive && showRouteGuide && userLocation && singleNextStop && singleNextStop.marker.id !== userLocation.markerId && (() => {
+                    const nPos = getPos(singleNextStop.marker);
                     return (
-                        <>
-                            {(isAtCurrentSpot || showRouteGuide) && (
-                                <div
-                                    key={`route-badge-active-${activeTarget.marker.id}`}
-                                    className="absolute pointer-events-none z-30"
-                                    style={{
-                                        left: `${aPos.x}%`,
-                                        top: `${aPos.y}%`,
-                                        transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-${badgeOffsetY}px)`
-                                    }}
-                                >
-                                    <div className={`px-1.5 py-0.5 rounded-full ${isCompactMap ? 'text-[9px]' : 'text-[10.5px]'} font-black flex items-center justify-center shadow-md bg-black text-amber-300 whitespace-nowrap`}>
-                                        <span>{isAtCurrentSpot ? '當前待檢' : '下一站'}</span>
-                                    </div>
-                                    <div className="w-0 h-0 mx-auto border-x-[3px] border-x-transparent border-t-[3px] border-t-black" />
-                                </div>
-                            )}
-
-                            {isAtCurrentSpot && showRouteGuide && singleNextStop && (() => {
-                                const nPos = getPos(singleNextStop.marker);
-                                return (
-                                    <div
-                                        key={`route-badge-next-${singleNextStop.marker.id}`}
-                                        className="absolute pointer-events-none z-30"
-                                        style={{
-                                            left: `${nPos.x}%`,
-                                            top: `${nPos.y}%`,
-                                            transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-${badgeOffsetY}px)`
-                                        }}
-                                    >
-                                        <div className={`px-1.5 py-0.5 rounded-full ${isCompactMap ? 'text-[9px]' : 'text-[10.5px]'} font-black flex items-center justify-center shadow-md bg-blue-600 text-white border border-white/90 whitespace-nowrap`}>
-                                            <span>下一站</span>
-                                        </div>
-                                        <div className="w-0 h-0 mx-auto border-x-[3px] border-x-transparent border-t-[3px] border-t-blue-600" />
-                                    </div>
-                                );
-                            })()}
-                        </>
+                        <div
+                            key={`route-badge-next-${singleNextStop.marker.id}`}
+                            className="absolute pointer-events-none z-30"
+                            style={{
+                                left: `${nPos.x}%`,
+                                top: `${nPos.y}%`,
+                                transform: `translate(-50%, -50%) rotate(${-rotation}deg) translateY(-${badgeOffsetY}px)`
+                            }}
+                        >
+                            <div className={`px-1.5 py-0.5 rounded-full ${isCompactMap ? 'text-[9px]' : 'text-[10.5px]'} font-black flex items-center justify-center shadow-md bg-blue-600 text-white border border-white/90 whitespace-nowrap`}>
+                                <span>下一站</span>
+                            </div>
+                            <div className="w-0 h-0 mx-auto border-x-[3px] border-x-transparent border-t-[3px] border-t-blue-600" />
+                        </div>
                     );
                 })()}
 
@@ -1506,6 +1637,9 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     }, [
         currentMap,
         mapSizeTier,
+        layoutMapW,
+        layoutMapH,
+        isMobileViewport,
         isNavActive,
         activeTarget,
         userLocation,
@@ -1733,7 +1867,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                 {!userLocation ? (
                                     routeCandidates.length > 0 ? (
                                         <span className="text-xs font-extrabold text-slate-800 truncate">
-                                            📍 請點選第 1 台設備定起點（待檢 {routeCandidates.length}）
+                                            請點選地圖設備作為起點
                                         </span>
                                     ) : (
                                         <span className="text-xs font-extrabold text-emerald-700 truncate">待檢設備皆已完成</span>
@@ -1832,30 +1966,18 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                     <span>🎉 待檢設備皆已完成！</span>
                                 </div>
                             ) : !userLocation ? (
-                                <div className="p-2.5 bg-amber-50/80 border border-amber-200 rounded-xl space-y-2">
-                                    <p className="text-xs font-extrabold text-slate-800 leading-snug">
-                                        📍 請點選地圖上身邊<span className="text-blue-700">第 1 台設備</span>（或掃碼）作為起點並開始點檢
-                                    </p>
-                                    <div className="flex items-center gap-1.5">
-                                        <button
-                                            type="button"
-                                            onClick={handleStartFreeScan}
-                                            className="flex-1 py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 shadow-xs transition-all cursor-pointer"
-                                            title="直接掃描身邊任一設備條碼，自動定位起點並開啟點檢"
-                                        >
-                                            <QrCode className="w-3.5 h-3.5 shrink-0" />
-                                            <span>掃碼定起點</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={handleAutoPickStart}
-                                            className="py-1.5 px-2.5 bg-white hover:bg-slate-50 active:scale-95 text-slate-700 border border-slate-300 font-extrabold rounded-lg text-xs flex items-center justify-center gap-1 shadow-2xs transition-all cursor-pointer shrink-0"
-                                            title="由系統自動指定第 1 顆待檢設備作為起點（展示/Demo 適用）"
-                                        >
-                                            <Compass className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                                            <span>自動起點</span>
-                                        </button>
-                                    </div>
+                                <div className="px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between gap-2">
+                                    <span className="text-xs font-extrabold text-slate-700 truncate">
+                                        請點選地圖任一設備作為起點
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={handleAutoPickStart}
+                                        className="py-1 px-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-extrabold rounded-lg text-xs shrink-0 transition-all cursor-pointer shadow-2xs"
+                                        title="自動指定第 1 顆待檢設備作為起點"
+                                    >
+                                        自動起點
+                                    </button>
                                 </div>
                             ) : activeTarget ? (
                                 <div className="p-2.5 bg-blue-50/75 border border-blue-200 rounded-xl space-y-2">
@@ -1948,20 +2070,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     data-hud-overlay
                     className="absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-1 sm:gap-2 bg-white/95 backdrop-blur shadow-2xl rounded-full px-2.5 py-1.5 sm:px-4 sm:py-2 border border-slate-200 z-40 max-w-[96vw] overflow-x-auto no-scrollbar [&::-webkit-scrollbar]:hidden cursor-default"
                 >
-                    {!userLocation && routeCandidates.length > 0 ? (
-                        <>
-                            <button
-                                type="button"
-                                onClick={handleStartFreeScan}
-                                className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold transition-all active:scale-95 flex items-center gap-1 justify-center shrink-0 cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/25"
-                                title="直接掃描身邊第 1 台設備條碼作為巡檢起點"
-                            >
-                                <QrCode className="w-3.5 h-3.5 shrink-0" />
-                                <span>掃碼</span>
-                            </button>
-                            <div className="hidden sm:block w-px h-4 bg-slate-300 mx-0.5 shrink-0"></div>
-                        </>
-                    ) : activeTarget && (
+                    {activeTarget && (
                         <>
                             <button
                                 onClick={() => handleMarkerClick(activeTarget.marker)}

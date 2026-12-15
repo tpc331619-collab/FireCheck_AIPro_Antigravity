@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Camera, Keyboard, AlertTriangle, CheckCircle, Eye, Image as ImageIcon } from 'lucide-react';
+import { X, Camera, Keyboard, AlertTriangle, CheckCircle, Eye } from 'lucide-react';
 import BarcodeScanner from './BarcodeScanner';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -105,6 +105,7 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
             className="fixed inset-0 bg-slate-900/90 z-[100] flex items-center justify-center p-4 backdrop-blur-sm"
             onClick={handleClose}
         >
+            {inputMode === 'MANUAL' && (
             <div
                 className="bg-white w-full max-w-md rounded-2xl shadow-2xl overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
@@ -123,7 +124,7 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                     </button>
                 </div>
 
-                {/* 醒目置中大字目標編號驗證區 ＋ 右側設備實景縮圖按鈕 */}
+                {/* 醒目置中大字目標編號驗證區 */}
                 {expectedBarcode && (
                     <div className="px-5 py-4 bg-blue-50/60 border-b border-blue-100 flex flex-col items-center text-center gap-1.5">
                         <span className="text-xs sm:text-sm font-extrabold text-slate-800 tracking-wide">
@@ -134,37 +135,19 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                                 {[equipmentName, equipmentLocation].filter(Boolean).join(' · ')}
                             </span>
                         )}
-                        <div className="flex items-center justify-center gap-2.5 my-0.5">
-                            <div className="font-mono font-black text-3xl sm:text-4xl tracking-wider text-white bg-blue-600 px-7 py-2.5 rounded-2xl shadow-md select-all">
-                                {expectedBarcode}
-                            </div>
-                            {equipmentPhotoUrl ? (
-                                <button
-                                    type="button"
-                                    onClick={() => setIsPhotoPreviewOpen(true)}
-                                    title="點擊檢閱設備現場照片"
-                                    className="relative w-13 h-13 sm:w-14 sm:h-14 rounded-xl overflow-hidden border-2 border-blue-400 shadow-md shrink-0 cursor-pointer active:scale-95 transition-transform bg-white"
-                                >
-                                    <img
-                                        src={equipmentPhotoUrl}
-                                        alt={equipmentName || expectedBarcode}
-                                        className="w-full h-full object-cover"
-                                    />
-                                    <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[9px] font-extrabold py-0.5 flex items-center justify-center gap-0.5 leading-none">
-                                        <Eye className="w-2.5 h-2.5" />
-                                        實景
-                                    </span>
-                                </button>
-                            ) : (
-                                <div
-                                    title="此設備尚未上傳照片"
-                                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-dashed border-slate-300 bg-white/80 flex flex-col items-center justify-center text-slate-400 shrink-0"
-                                >
-                                    <ImageIcon className="w-4 h-4" />
-                                    <span className="text-[9px] font-bold mt-0.5 leading-none">無照片</span>
-                                </div>
-                            )}
+                        <div className="font-mono font-black text-3xl sm:text-4xl tracking-wider text-white bg-blue-600 px-7 py-2.5 rounded-2xl shadow-md select-all my-0.5">
+                            {expectedBarcode}
                         </div>
+                        {equipmentPhotoUrl && (
+                            <button
+                                type="button"
+                                onClick={() => setIsPhotoPreviewOpen(true)}
+                                className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer mt-0.5"
+                            >
+                                <Eye className="w-3.5 h-3.5" />
+                                查看現場設備照片
+                            </button>
+                        )}
                         <span className="text-[11px] sm:text-xs font-bold text-slate-500">
                             編號不符時系統將自動攔截，防止誤檢錯支設備
                         </span>
@@ -274,17 +257,16 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                 </div>
 
                 {/* Footer */}
-                {inputMode === 'MANUAL' && (
-                    <div className="p-4 bg-slate-50 border-t border-slate-200">
-                        <button
-                            onClick={handleClose}
-                            className="w-full py-2.5 text-slate-600 font-medium hover:bg-slate-200 rounded-lg transition-colors"
-                        >
-                            {t('close')}
-                        </button>
-                    </div>
-                )}
+                <div className="p-4 bg-slate-50 border-t border-slate-200">
+                    <button
+                        onClick={handleClose}
+                        className="w-full py-2.5 text-slate-600 font-medium hover:bg-slate-200 rounded-lg transition-colors"
+                    >
+                        {t('close')}
+                    </button>
+                </div>
             </div>
+            )}
 
             {inputMode === 'SCAN' && (
                 <div className="fixed inset-0 z-[110]">

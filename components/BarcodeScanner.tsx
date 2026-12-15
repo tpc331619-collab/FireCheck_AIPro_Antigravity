@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
-import { X, Camera, Zap, ZapOff, ImagePlus, Eye, Image as ImageIcon } from 'lucide-react';
+import { X, Camera, Zap, ZapOff, ImagePlus, Eye } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 interface BarcodeScannerProps {
@@ -32,6 +32,8 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
     const [hasTorch, setHasTorch] = useState(false);
     const [isTorchOn, setIsTorchOn] = useState(false);
     const [isPhotoPreviewOpen, setIsPhotoPreviewOpen] = useState(false);
+    const isPhotoPreviewOpenRef = useRef(false);
+    isPhotoPreviewOpenRef.current = isPhotoPreviewOpen;
 
     useEffect(() => {
         let isMounted = true;
@@ -62,10 +64,10 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                 const config = {
                     fps: 20, // 提升掃描頻率,更靈敏
                     qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-                        // 響應式掃描框,約 95% 大小
-                        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-                        const size = Math.floor(minEdge * 0.95);
-                        return { width: size, height: size };
+                        // 精簡橫向掃描窗（同時兼顧一維條碼與 QR Code，不佔滿整個畫面）
+                        const w = Math.max(60, Math.min(viewfinderWidth - 12, Math.floor(viewfinderWidth * 0.86)));
+                        const h = Math.max(60, Math.min(viewfinderHeight - 12, Math.floor(viewfinderHeight * 0.82)));
+                        return { width: w, height: h };
                     },
                     formatsToSupport: [
                         Html5QrcodeSupportedFormats.QR_CODE,
@@ -86,6 +88,8 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                     cameraSelector,
                     config,
                     (decodedText) => {
+                        // 當使用者正點開「實景照片」全螢幕檢閱時，自動暫停觸發掃碼跳頁，避免看圖到一半被背景鏡頭打斷
+                        if (isPhotoPreviewOpenRef.current) return;
                         if (isMounted) {
                             onScanSuccess(decodedText);
                             stopScanner();
@@ -206,9 +210,9 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
 
                 {/* 可上下滑動主內容區（支援小螢幕完整顯示按鈕，下滑亦可見設備現場參考照） */}
                 <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
-                    {/* 醒目置中大字目標編號驗證區 ＋ 右側設備實景縮圖按鈕 */}
+                    {/* 醒目置中大字目標編號驗證區 */}
                     {expectedBarcode && (
-                        <div className="px-4 py-3.5 bg-blue-50/60 border-b border-blue-100 flex flex-col items-center text-center gap-1.5">
+                        <div className="px-4 py-2.5 bg-blue-50/60 border-b border-blue-100 flex flex-col items-center text-center gap-1">
                             <span className="text-xs sm:text-sm font-extrabold text-slate-800 tracking-wide">
                                 🎯 請核對現場設備條碼（須與下方編號一致）
                             </span>
@@ -217,45 +221,17 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                     {[equipmentName, equipmentLocation].filter(Boolean).join(' · ')}
                                 </span>
                             )}
-                            <div className="flex items-center justify-center gap-2.5 my-0.5">
-                                <div className="font-mono font-black text-2xl sm:text-4xl tracking-wider text-white bg-blue-600 px-6 sm:px-7 py-2 sm:py-2.5 rounded-2xl shadow-md select-all">
-                                    {expectedBarcode}
-                                </div>
-                                {equipmentPhotoUrl ? (
-                                    <button
-                                        type="button"
-                                        onClick={() => setIsPhotoPreviewOpen(true)}
-                                        title="點擊檢閱設備現場照片"
-                                        className="relative w-12 h-12 sm:w-14 sm:h-14 rounded-xl overflow-hidden border-2 border-blue-400 shadow-md shrink-0 group cursor-pointer active:scale-95 transition-transform bg-white"
-                                    >
-                                        <img
-                                            src={equipmentPhotoUrl}
-                                            alt={equipmentName || expectedBarcode}
-                                            className="w-full h-full object-cover"
-                                        />
-                                        <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 text-white text-[9px] font-extrabold py-0.5 flex items-center justify-center gap-0.5 leading-none">
-                                            <Eye className="w-2.5 h-2.5" />
-                                            實景
-                                        </span>
-                                    </button>
-                                ) : (
-                                    <div
-                                        title="此設備尚未上傳照片"
-                                        className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl border border-dashed border-slate-300 bg-white/80 flex flex-col items-center justify-center text-slate-400 shrink-0"
-                                    >
-                                        <ImageIcon className="w-4 h-4" />
-                                        <span className="text-[9px] font-bold mt-0.5 leading-none">無照片</span>
-                                    </div>
-                                )}
+                            <div className="font-mono font-black text-2xl sm:text-3xl tracking-wider text-white bg-blue-600 px-6 py-1.5 sm:py-2 rounded-2xl shadow-md select-all my-0.5">
+                                {expectedBarcode}
                             </div>
-                            <span className="text-[11px] sm:text-xs font-bold text-slate-500">
+                            <span className="text-[11px] font-bold text-slate-500">
                                 編號不符時系統將自動攔截，防止誤檢錯支設備
                             </span>
                         </div>
                     )}
 
-                    {/* Scanner Area */}
-                    <div className="p-0 sm:p-4 sm:pb-2">
+                    {/* Scanner Area（精簡高度橫向取景窗：不影響鏡頭原始解析度與辨識速度，且同畫面可直接看到下方設備參考照） */}
+                    <div className="px-3 pt-2.5 pb-1 sm:px-4 sm:pt-3">
                         <div id="qr-file-reader" className="hidden" />
                         <input
                             ref={fileInputRef}
@@ -265,7 +241,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                             className="hidden"
                         />
                         {error ? (
-                            <div className="m-4 bg-slate-50 border border-slate-200 rounded-xl p-4 text-center space-y-1">
+                            <div className="my-1 bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-center space-y-1">
                                 <p className="text-sm font-bold text-slate-700">📷 未啟用或未偵測到攝影機</p>
                                 <p className="text-xs text-slate-500">
                                     若使用無鏡頭桌機，請直接點選下方「上傳 QR / 條碼圖片」或「改用手動輸入」驗證。
@@ -273,14 +249,23 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                             </div>
                         ) : (
                             <>
-                                <div className="relative w-full overflow-hidden bg-black sm:rounded-xl aspect-[4/3] sm:aspect-square">
-                                    <div id="qr-reader" className="w-full h-full"></div>
+                                <div className="relative w-full h-40 sm:h-44 overflow-hidden bg-slate-950 rounded-xl">
+                                    <div
+                                        id="qr-reader"
+                                        className="w-full h-full [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover"
+                                    />
+
+                                    {!isScanning && (
+                                        <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-400 pointer-events-none">
+                                            正在啟動鏡頭...
+                                        </div>
+                                    )}
 
                                     {/* Visual Scanning Guide / Red Line */}
                                     <div className="absolute inset-x-0 top-1/2 h-0.5 bg-red-500 z-10 animate-pulse pointer-events-none opacity-60"></div>
 
                                     {/* Overlay Corners */}
-                                    <div className="absolute inset-0 border-[28px] sm:border-[40px] border-black/30 pointer-events-none z-10"></div>
+                                    <div className="absolute inset-0 border-[12px] sm:border-[16px] border-black/30 pointer-events-none z-10"></div>
 
                                     {/* Torch Button Overlay */}
                                     {hasTorch && isScanning && (
@@ -297,49 +282,48 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                                     console.error('Failed to toggle torch:', err);
                                                 }
                                             }}
-                                            className={`absolute bottom-4 right-4 p-3.5 rounded-full shadow-2xl z-20 transition-all active:scale-90 ${isTorchOn ? 'bg-yellow-400 text-slate-900 scale-110' : 'bg-white/20 text-white backdrop-blur-md border border-white/30'
+                                            className={`absolute bottom-2.5 right-2.5 p-2.5 rounded-full shadow-2xl z-20 transition-all active:scale-90 ${isTorchOn ? 'bg-yellow-400 text-slate-900 scale-110' : 'bg-white/20 text-white backdrop-blur-md border border-white/30'
                                                 }`}
                                         >
-                                            {isTorchOn ? <Zap className="w-5 h-5" /> : <ZapOff className="w-5 h-5" />}
+                                            {isTorchOn ? <Zap className="w-4 h-4" /> : <ZapOff className="w-4 h-4" />}
                                         </button>
                                     )}
                                 </div>
-                                <p className="text-xs sm:text-sm text-slate-500 text-center py-2.5 px-4 font-medium">
+                                <p className="text-xs text-slate-500 text-center py-1.5 px-2 font-medium">
                                     {t('alignBarcode')}
-                                    {equipmentPhotoUrl ? '（可點上方縮圖或下滑查看設備照片）' : ''}
                                 </p>
                             </>
                         )}
                         {fileError && (
-                            <p className="mx-4 mb-2 text-xs text-red-600 font-semibold text-center bg-red-50 border border-red-200 rounded-lg py-1.5 px-3">
+                            <p className="mb-1.5 text-xs text-red-600 font-semibold text-center bg-red-50 border border-red-200 rounded-lg py-1.5 px-3">
                                 {fileError}
                             </p>
                         )}
                     </div>
 
                     {/* Action Buttons */}
-                    <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 space-y-2">
+                    <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 space-y-2">
                         <button
                             type="button"
                             onClick={() => fileInputRef.current?.click()}
                             disabled={isDecodingFile}
-                            className="w-full py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold rounded-lg transition-colors flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
+                            className="w-full py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold rounded-lg transition-colors flex items-center justify-center gap-2 text-xs sm:text-sm disabled:opacity-50 cursor-pointer"
                         >
                             <ImagePlus className="w-4 h-4 shrink-0" />
                             <span>{isDecodingFile ? '辨識圖片中...' : '上傳 QR / 條碼圖片掃描（無鏡頭桌機適用）'}</span>
                         </button>
                         <button
                             onClick={handleManualInput}
-                            className="w-full py-2.5 sm:py-3 bg-slate-600 text-white font-bold rounded-lg hover:bg-slate-700 transition-colors text-sm cursor-pointer"
+                            className="w-full py-2.5 bg-slate-600 text-white font-bold rounded-lg hover:bg-slate-700 transition-colors text-sm cursor-pointer"
                         >
                             {t('cancelOrManual')}
                         </button>
                     </div>
 
-                    {/* 下滑即可檢視之設備現場實景參考照卡片 */}
+                    {/* 同畫面即可直接檢視之設備現場實景參考照卡片 */}
                     {expectedBarcode && equipmentPhotoUrl && (
-                        <div className="p-4 bg-white border-t border-slate-200">
-                            <div className="flex items-center justify-between mb-2">
+                        <div className="p-3 bg-white border-t border-slate-200">
+                            <div className="flex items-center justify-between mb-1.5">
                                 <span className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
                                     <Eye className="w-3.5 h-3.5 text-blue-600" />
                                     現場設備實景參考照（{expectedBarcode}）
@@ -355,8 +339,10 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                             <img
                                 src={equipmentPhotoUrl}
                                 alt={equipmentName || expectedBarcode}
+                                loading="lazy"
+                                decoding="async"
                                 onClick={() => setIsPhotoPreviewOpen(true)}
-                                className="w-full max-h-56 object-contain rounded-xl border border-slate-200 bg-slate-50 cursor-pointer"
+                                className="w-full max-h-44 sm:max-h-48 object-contain rounded-xl border border-slate-200 bg-slate-50 cursor-pointer"
                             />
                         </div>
                     )}
