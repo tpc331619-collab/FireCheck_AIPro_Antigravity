@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { X, Upload, Plus, Trash2, Save, MapPin, ZoomIn, ZoomOut, Move, RotateCw, Grid, MousePointer2, Download, Check, ArrowLeft, RefreshCcw, ChevronRight } from 'lucide-react';
+import { X, Upload, Plus, Trash2, Save, MapPin, ZoomIn, ZoomOut, Move, RotateCw, Grid, MousePointer2, Download, Check, ArrowLeft, RefreshCcw, ChevronRight, AlertTriangle } from 'lucide-react';
 import { StorageService } from '../services/storageService';
 import { UserProfile, EquipmentMap, EquipmentMarker, EquipmentDefinition, InspectionReport, InspectionStatus, LightSettings, SystemSettings } from '../types';
 import StorageManagerModal from './StorageManagerModal';
+import CustomAlertModal from './CustomAlertModal';
 import { calculateNextInspectionDate } from '../utils/dateUtils';
 import { getFrequencyStatus } from '../utils/inspectionUtils';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -63,7 +64,19 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     // Add Marker Confirmation State
     const [pendingMarker, setPendingMarker] = useState<{ x: number, y: number } | null>(null);
     const [pendingEquipmentId, setPendingEquipmentId] = useState('');
+    const pendingInputRef = useRef<HTMLInputElement | null>(null);
     const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
+    const [duplicateMarkerAlert, setDuplicateMarkerAlert] = useState<{
+        isOpen: boolean;
+        title: string;
+        message: string;
+        focusPendingInput?: boolean;
+    }>({
+        isOpen: false,
+        title: '',
+        message: '',
+        focusPendingInput: false,
+    });
 
     // Legend Modal State
     const [isLegendModalOpen, setIsLegendModalOpen] = useState(false);
@@ -523,12 +536,69 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         }
     };
 
+    // 檢查設備編號是否在本張地圖或任何其他地圖中重複出現（跨全場所有地圖唯一性防呆）
+    const findMapMarkerConflict = (
+        rawCode: string,
+        excludeMarkerId?: string,
+        allMapsList: EquipmentMap[] = maps
+    ): { code: string; mapName: string; isSameMap: boolean; markerIndex?: number } | null => {
+        const clean = (rawCode || '').trim().toUpperCase();
+        if (!clean) return null;
+
+        // 1. 檢查目前正在編輯的這張地圖
+        for (let i = 0; i < markers.length; i++) {
+            const mk = markers[i];
+            if (excludeMarkerId && mk.id === excludeMarkerId) continue;
+            if ((mk.equipmentId || '').trim().toUpperCase() === clean) {
+                return {
+                    code: clean,
+                    mapName: mapName || currentMap?.name || '目前這張地圖',
+                    isSameMap: true,
+                    markerIndex: i + 1,
+                };
+            }
+        }
+
+        // 2. 檢查所有其他地圖
+        for (const otherMap of allMapsList) {
+            if (currentMap?.id && otherMap.id === currentMap.id) continue;
+            const hit = (otherMap.markers || []).find(
+                (mk) => (mk.equipmentId || '').trim().toUpperCase() === clean
+            );
+            if (hit) {
+                return {
+                    code: clean,
+                    mapName: otherMap.name || '其他地圖',
+                    isSameMap: false,
+                };
+            }
+        }
+
+        return null;
+    };
+
+    const pendingMarkerConflict = findMapMarkerConflict(pendingEquipmentId);
+
     const confirmAddMarker = () => {
         if (!pendingMarker) return;
 
+        const cleanCode = pendingEquipmentId.trim().toUpperCase();
+        const conflict = findMapMarkerConflict(cleanCode);
+        if (conflict) {
+            setDuplicateMarkerAlert({
+                isOpen: true,
+                title: '燈號編號重複，無法新增',
+                message: conflict.isSameMap
+                    ? `設備編號「${conflict.code}」已經存在於目前這張地圖（第 ${conflict.markerIndex} 號點位）！\n\n同一編號不可重複標記，請改用其他設備編號。`
+                    : `設備編號「${conflict.code}」已經標記在另一張地圖「${conflict.mapName}」中！\n\n每具設備只能出現在單一地圖位置，不可跨地圖重複標記。`,
+                focusPendingInput: true,
+            });
+            return;
+        }
+
         const newMarker: EquipmentMarker = {
             id: Date.now().toString(),
-            equipmentId: pendingEquipmentId,
+            equipmentId: cleanCode,
             x: pendingMarker.x,
             y: pendingMarker.y
         };
@@ -696,6 +766,58 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
 
     const handleSave = async () => {
         if (!image || !mapName) return;
+
+        // 儲存前再次讀取最新全部地圖，嚴格攔截本圖內部與跨地圖重複的設備編號
+        let latestMaps = maps;
+        try {
+            latestMaps = await StorageService.getEquipmentMaps(user.uid, user.currentOrganizationId);
+            setMaps(latestMaps);
+        } catch {
+            // 若離線則使用記憶體內 maps 清單比對
+        }
+
+        const normalizedMarkers = markers.map((m) => ({
+            ...m,
+            equipmentId: (m.equipmentId || '').trim().toUpperCase(),
+        }));
+
+        const seenInThisMap = new Map<string, number>();
+        for (let i = 0; i < normalizedMarkers.length; i++) {
+            const mk = normalizedMarkers[i];
+            if (!mk.equipmentId) continue;
+
+            // A. 本張地圖內部重複
+            if (seenInThisMap.has(mk.equipmentId)) {
+                const firstIdx = seenInThisMap.get(mk.equipmentId)!;
+                setSelectedMarkerId(mk.id);
+                setDuplicateMarkerAlert({
+                    isOpen: true,
+                    title: '發現重複燈號編號，無法儲存',
+                    message: `編號「${mk.equipmentId}」在目前地圖中重複出現（第 ${firstIdx} 點與第 ${i + 1} 點）！\n\n請先修正或刪除重複的燈號點位後再儲存。`,
+                });
+                return;
+            }
+            seenInThisMap.set(mk.equipmentId, i + 1);
+
+            // B. 與其他地圖重複
+            for (const otherMap of latestMaps) {
+                if (currentMap?.id && otherMap.id === currentMap.id) continue;
+                const crossHit = (otherMap.markers || []).some(
+                    (omk) => (omk.equipmentId || '').trim().toUpperCase() === mk.equipmentId
+                );
+                if (crossHit) {
+                    setSelectedMarkerId(mk.id);
+                    setDuplicateMarkerAlert({
+                        isOpen: true,
+                        title: '跨地圖燈號編號重複，無法儲存',
+                        message: `第 ${i + 1} 號點位的編號「${mk.equipmentId}」已經存在於地圖「${otherMap.name || '其他地圖'}」中！\n\n不管在哪一張地圖，同一設備編號皆不可重複出現，請修改或移除後再儲存。`,
+                    });
+                    return;
+                }
+            }
+        }
+
+        setMarkers(normalizedMarkers);
         setIsSaving(true);
 
         try {
@@ -847,7 +969,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
             const mapData: any = {
                 name: mapName,
                 imageUrl: finalImageUrl,
-                markers: markers,
+                markers: normalizedMarkers,
                 rotation: rotation,
                 markerSize: markerSize,
                 markerColor: markerColor,
@@ -1624,13 +1746,20 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                 {markers.map((marker, idx) => {
                                                     const isSelected = selectedMarkerId === marker.id;
                                                     const colorClass = getMarkerColor(marker);
+                                                    const rowConflict = findMapMarkerConflict(marker.equipmentId, marker.id);
 
                                                     return (
                                                         <div
                                                             key={marker.id}
                                                             id={`marker-item-${marker.id}`}
                                                             onClick={() => setSelectedMarkerId(marker.id)}
-                                                            className={`bg-white p-3 rounded-xl border-2 transition-all cursor-pointer group ${isSelected ? 'border-blue-500 shadow-md ring-4 ring-blue-500/5' : 'border-slate-100 hover:border-blue-200 hover:shadow-sm'}`}
+                                                            className={`bg-white p-3 rounded-xl border-2 transition-all cursor-pointer group ${
+                                                                rowConflict
+                                                                    ? 'border-red-500 bg-red-50/40 shadow-sm'
+                                                                    : isSelected
+                                                                        ? 'border-blue-500 shadow-md ring-4 ring-blue-500/5'
+                                                                        : 'border-slate-100 hover:border-blue-200 hover:shadow-sm'
+                                                            }`}
                                                         >
                                                             <div className="flex items-center gap-3">
                                                                 <div
@@ -1649,9 +1778,22 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                                         value={marker.equipmentId}
                                                                         onChange={(e) => updateMarker(marker.id, { equipmentId: e.target.value.toUpperCase() })}
                                                                         placeholder={t('enterId')}
-                                                                        className={`w-full bg-transparent border-b border-transparent focus:border-blue-500 outline-none p-0 text-sm font-bold transition-colors ${isSelected ? 'text-slate-800' : 'text-slate-600'}`}
-
+                                                                        className={`w-full bg-transparent border-b outline-none p-0 text-sm font-bold transition-colors ${
+                                                                            rowConflict
+                                                                                ? 'border-red-400 text-red-700 focus:border-red-600'
+                                                                                : `border-transparent focus:border-blue-500 ${isSelected ? 'text-slate-800' : 'text-slate-600'}`
+                                                                        }`}
                                                                     />
+                                                                    {rowConflict && (
+                                                                        <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
+                                                                            <AlertTriangle className="w-3 h-3 shrink-0" />
+                                                                            <span className="truncate">
+                                                                                {rowConflict.isSameMap
+                                                                                    ? `與本圖第 ${rowConflict.markerIndex} 點編號重複`
+                                                                                    : `已存在於「${rowConflict.mapName}」`}
+                                                                            </span>
+                                                                        </p>
+                                                                    )}
                                                                 </div>
 
                                                                 <div className="flex items-center">
@@ -1853,19 +1995,32 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                             <div className="p-6">
                                 <label className="block text-sm font-bold text-slate-700 mb-2">{t('equipmentIdLabel')}</label>
                                 <input
+                                    ref={pendingInputRef}
                                     type="text"
-
                                     value={pendingEquipmentId}
                                     onChange={(e) => setPendingEquipmentId(e.target.value.toUpperCase())}
                                     placeholder={t('exampleId')}
-                                    className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono text-lg text-slate-900"
-
+                                    className={`w-full px-4 py-3 border-2 rounded-xl focus:outline-none font-mono text-lg text-slate-900 transition-colors ${
+                                        pendingMarkerConflict
+                                            ? 'bg-red-50/50 border-red-500 focus:border-red-600'
+                                            : 'bg-slate-50 border-slate-200 focus:border-blue-500'
+                                    }`}
                                     autoFocus
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter') confirmAddMarker();
                                         if (e.key === 'Escape') cancelAddMarker();
                                     }}
                                 />
+                                {pendingMarkerConflict && (
+                                    <p className="text-xs font-bold text-red-600 mt-2 flex items-start gap-1.5">
+                                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                                        <span>
+                                            {pendingMarkerConflict.isSameMap
+                                                ? `編號「${pendingMarkerConflict.code}」已存在於本圖（第 ${pendingMarkerConflict.markerIndex} 點），不可重複新增`
+                                                : `編號「${pendingMarkerConflict.code}」已標記於地圖「${pendingMarkerConflict.mapName}」，不可跨地圖重複新增`}
+                                        </span>
+                                    </p>
+                                )}
                             </div>
                             <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex gap-3">
                                 <button
@@ -1885,6 +2040,23 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                         </div>
                     </div>
                 )}
+                <CustomAlertModal
+                    isOpen={duplicateMarkerAlert.isOpen}
+                    type="alert"
+                    title={duplicateMarkerAlert.title}
+                    message={duplicateMarkerAlert.message}
+                    confirmText="我知道了"
+                    onConfirm={() => {
+                        const shouldFocus = duplicateMarkerAlert.focusPendingInput;
+                        setDuplicateMarkerAlert((prev) => ({ ...prev, isOpen: false }));
+                        if (shouldFocus) {
+                            setTimeout(() => {
+                                pendingInputRef.current?.focus();
+                                pendingInputRef.current?.select();
+                            }, 60);
+                        }
+                    }}
+                />
             </div>
         </div>
     );

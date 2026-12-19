@@ -3,7 +3,14 @@ import { StorageService, WhitelistEntry } from '../services/storageService';
 import { Organization, OrganizationRole, SystemSettings } from '../types';
 import { ShieldCheck, User, Users, Check, X, Search, RefreshCw, LogOut, Clock, Building, Building2, Trash2, ChevronRight, Info, Settings, RotateCcw, Download, UserPlus, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { DEMO_ORG_ID, DEMO_ORG_NAME, downloadDemoQrCode, resetDemoSandbox } from '../utils/demoSeeder';
+import {
+    DEMO_ORG_ID,
+    DEMO_ORG_NAME,
+    downloadDemoQrCode,
+    resetDemoSandbox,
+    getOrCreateDeviceDemoOrgId,
+    cleanupAllDeviceDemoSandboxes,
+} from '../utils/demoSeeder';
 import { createAuthUserWithoutSignOut } from '../services/firebase';
 
 
@@ -89,7 +96,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
     };
 
     const handleResetDemoSandbox = async () => {
-        if (!window.confirm(`確定要初始化 / 重置「${DEMO_ORG_NAME}」的評審測試資料嗎？\n（此操作僅影響獨立 Demo 組織，不會動到任何正式場域資料）`)) {
+        if (!window.confirm(`確定要初始化 / 重置「${DEMO_ORG_NAME}」主模板與本裝置測試沙盒嗎？\n（此操作僅影響 Demo 測試環境，不會動到任何正式場域資料）`)) {
             return;
         }
         setIsResettingDemo(true);
@@ -99,11 +106,35 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                 uid: currentUser.uid,
                 email: currentUser.email,
             }, DEMO_ORG_ID);
+            const myDeviceSandbox = getOrCreateDeviceDemoOrgId();
+            if (myDeviceSandbox !== DEMO_ORG_ID) {
+                await resetDemoSandbox({
+                    uid: currentUser.uid,
+                    email: currentUser.email,
+                }, myDeviceSandbox);
+            }
             await loadData();
-            setDemoStatusMsg(`✅ 已重置完成！共建立 ${res.equipmentCount} 具設備（含 6 紅燈待檢）、${res.abnormalPendingCount} 筆待複檢異常、${res.mapCount} 張示範平面圖與近 3 個月正常/異常歷史報表。`);
+            setDemoStatusMsg(`✅ 已重置完成！共建立 ${res.equipmentCount} 具設備（含 6 紅燈待檢）、${res.abnormalPendingCount} 筆待複檢異常、${res.mapCount} 張示範平面圖與近 3 個月歷史報表。`);
         } catch (err: any) {
             console.error('Demo sandbox reset failed:', err);
             setDemoStatusMsg(`❌ 重置失敗：${err?.message || '請確認權限'}`);
+        } finally {
+            setIsResettingDemo(false);
+        }
+    };
+
+    const handleCleanupDeviceSandboxes = async () => {
+        if (!window.confirm('確定要清除所有評審裝置產生的暫存測試沙盒嗎？\n（清除後，評審下次開啟時會自動重新取得一套全新示範資料；正式場域資料完全不受影響）')) {
+            return;
+        }
+        setIsResettingDemo(true);
+        setDemoStatusMsg('');
+        try {
+            const { deletedDocs } = await cleanupAllDeviceDemoSandboxes();
+            setDemoStatusMsg(`🧹 已清理完成！共清除 ${deletedDocs} 筆各裝置測試沙盒暫存紀錄（下次開啟任何測試裝置將自動產生全新示範資料）。`);
+        } catch (err: any) {
+            console.error('Cleanup device sandboxes failed:', err);
+            setDemoStatusMsg(`❌ 清理失敗：${err?.message || '請確認權限'}`);
         } finally {
             setIsResettingDemo(false);
         }
@@ -554,18 +585,31 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                             </span>
                                         </h3>
                                         <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                                            只針對獨立組織「{DEMO_ORG_NAME}」初始化或重置示範資料（24 具設備含紅/黃/綠燈、3 筆待複檢與 2 筆已修復異常、2 張平面圖、近 3 個月正常與異常歷史報表），<strong>絕對不會影響正式場域資料</strong>。
+                                            每位評審開啟「{DEMO_ORG_NAME}」時皆會依其瀏覽器裝置自動分配獨立沙盒（首次開啟自動鋪好 24 具設備、3 筆待複檢與 2 筆已修復異常、2 張平面圖、近 3 個月歷史報表），<strong>多人共用同一組測試帳號也不會互相干擾，且絕對不影響正式場域資料</strong>。
                                         </p>
                                     </div>
-                                    <button
-                                        type="button"
-                                        onClick={handleResetDemoSandbox}
-                                        disabled={isResettingDemo}
-                                        className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50 shrink-0"
-                                    >
-                                        <RotateCcw className={`w-4 h-4 ${isResettingDemo ? 'animate-spin' : ''}`} />
-                                        <span>{isResettingDemo ? '初始化中...' : '一鍵初始化 / 重置 Demo 資料'}</span>
-                                    </button>
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={handleResetDemoSandbox}
+                                            disabled={isResettingDemo}
+                                            className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                                            title="只重置你目前這台電腦的 Demo 資料，不會影響其他評審"
+                                        >
+                                            <RotateCcw className={`w-4 h-4 ${isResettingDemo ? 'animate-spin' : ''}`} />
+                                            <span>{isResettingDemo ? '處理中...' : '重置本機 Demo'}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleCleanupDeviceSandboxes}
+                                            disabled={isResettingDemo}
+                                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 text-xs font-bold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50"
+                                            title="彩排結束或決審賽後，一鍵清除所有評審裝置留在雲端的測試紀錄"
+                                        >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                            <span>賽後清空所有評審紀錄</span>
+                                        </button>
+                                    </div>
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80">

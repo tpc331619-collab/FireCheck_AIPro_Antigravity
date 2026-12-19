@@ -14,6 +14,7 @@ import { UserProfile, InspectionReport, EquipmentDefinition, EquipmentHierarchy,
 import { StorageService } from './services/storageService';
 import { auth } from './services/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { isSameLogicalOrg, mapOrgIdForDevice } from './utils/demoSeeder';
 
 const GUEST_SESSION_DURATION = 30 * 60 * 1000; // 30 minutes
 
@@ -123,7 +124,8 @@ const App: React.FC = () => {
           const isGuest = firebaseUser.isAnonymous;
           const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'b28803078@gmail.com';
           const localAvatar = localStorage.getItem(`avatar_${firebaseUser.uid}`);
-          const lastOrgId = localStorage.getItem(`lastOrgId_${firebaseUser.uid}`);
+          const rawLastOrgId = localStorage.getItem(`lastOrgId_${firebaseUser.uid}`);
+          const lastOrgId = !isGuest && rawLastOrgId ? (mapOrgIdForDevice(rawLastOrgId) || rawLastOrgId) : rawLastOrgId;
           const sharedGuestOrgId = localStorage.getItem('guest_shared_orgId');
           let cachedSysOrgId: string | undefined;
           try {
@@ -194,10 +196,12 @@ const App: React.FC = () => {
               }
 
               if (orgs.length > 0) {
-                if (lastOrgId && orgs.some(o => o.id === lastOrgId)) {
-                  resolvedOrgId = lastOrgId;
+                if (lastOrgId && orgs.some(o => isSameLogicalOrg(o.id, lastOrgId))) {
+                  resolvedOrgId = mapOrgIdForDevice(lastOrgId) || lastOrgId;
                 } else {
-                  resolvedOrgId = orgs[0].id;
+                  resolvedOrgId = mapOrgIdForDevice(orgs[0].id) || orgs[0].id;
+                }
+                if (resolvedOrgId) {
                   localStorage.setItem(`lastOrgId_${firebaseUser.uid}`, resolvedOrgId);
                 }
               }
@@ -328,7 +332,8 @@ const App: React.FC = () => {
   const handleUserUpdate = () => {
     if (auth?.currentUser) {
       const localAvatar = localStorage.getItem(`avatar_${auth.currentUser.uid}`);
-      const lastOrgId = localStorage.getItem(`lastOrgId_${auth.currentUser.uid}`);
+      const rawLastOrgId = localStorage.getItem(`lastOrgId_${auth.currentUser.uid}`);
+      const lastOrgId = rawLastOrgId ? (mapOrgIdForDevice(rawLastOrgId) || rawLastOrgId) : rawLastOrgId;
 
       setUser(prev => ({
         uid: auth.currentUser!.uid,
@@ -343,8 +348,9 @@ const App: React.FC = () => {
 
   const handleOrgSwitch = (orgId: string) => {
     if (!user) return;
-    localStorage.setItem(`lastOrgId_${user.uid}`, orgId);
-    setUser(prev => prev ? { ...prev, currentOrganizationId: orgId } : null);
+    const effectiveOrgId = orgId ? (mapOrgIdForDevice(orgId) || orgId) : '';
+    localStorage.setItem(`lastOrgId_${user.uid}`, effectiveOrgId);
+    setUser(prev => prev ? { ...prev, currentOrganizationId: effectiveOrgId } : null);
   };
 
   // Standalone Check

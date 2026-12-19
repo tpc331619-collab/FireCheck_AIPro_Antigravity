@@ -14,7 +14,14 @@ import { Mail, Bell } from 'lucide-react';
 
 import InspectionModeModal from './InspectionModeModal';
 import AddEquipmentModeModal from './AddEquipmentModeModal';
-import { DEMO_ORG_ID, downloadDemoQrCode, resetDemoSandbox } from '../utils/demoSeeder';
+import {
+    DEMO_ORG_ID,
+    DEMO_ORG_NAME,
+    downloadDemoQrCode,
+    resetDemoSandbox,
+    isDemoSandboxOrg,
+    isDemoSandboxSeeded,
+} from '../utils/demoSeeder';
 import CustomAlertModal from './CustomAlertModal';
 import { NotificationBell } from './NotificationBell';
 import CardOrderModal from './CardOrderModal';
@@ -212,6 +219,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [isSettingsOpen, setIsSettingsOpen] = useState(false);
     const [isHealthModalOpen, setIsHealthModalOpen] = useState(false);
     const [isResettingDemoBanner, setIsResettingDemoBanner] = useState(false);
+    const [isAutoSeedingDemo, setIsAutoSeedingDemo] = useState(false);
+    const autoSeedInFlightRef = useRef<Set<string>>(new Set());
     const [isEquipmentMapOpen, setIsEquipmentMapOpen] = useState(false); // Added
     const [selectedMap, setSelectedMap] = useState<EquipmentMap | null>(null); // Added
     const [isPermissionsModalOpen, setIsPermissionsModalOpen] = useState(false); // Added for separate permissions modal
@@ -352,6 +361,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     useEffect(() => {
         const loadOrgName = async () => {
             if (user.currentOrganizationId) {
+                if (isDemoSandboxOrg(user.currentOrganizationId)) {
+                    setCurrentOrgName(DEMO_ORG_NAME);
+                    return;
+                }
                 const org = await StorageService.getOrganization(user.currentOrganizationId);
                 if (org) {
                     setCurrentOrgName(org.name);
@@ -362,6 +375,47 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         };
         loadOrgName();
     }, [user.currentOrganizationId, user.uid]);
+
+    // 評審本機專屬沙盒首次進入自動初始化（若該裝置沙盒已存在則完全保留測試進度，關閉視窗或重新登入皆不遺失）
+    useEffect(() => {
+        const orgId = user.currentOrganizationId;
+        if (user.isGuest || !user.uid || !orgId || !isDemoSandboxOrg(orgId)) return;
+        if (autoSeedInFlightRef.current.has(orgId)) return;
+
+        let cancelled = false;
+        (async () => {
+            const alreadySeeded = await isDemoSandboxSeeded(orgId);
+            if (cancelled || alreadySeeded) return;
+
+            autoSeedInFlightRef.current.add(orgId);
+            setIsAutoSeedingDemo(true);
+            try {
+                await resetDemoSandbox(
+                    { uid: user.uid, email: user.email, displayName: user.displayName },
+                    orgId
+                );
+                StorageService.clearCaches();
+                await queryClient.invalidateQueries();
+                const [settings, indicators] = await Promise.all([
+                    StorageService.getDeclarationSettings(user.uid, orgId).catch(() => null),
+                    StorageService.getHealthIndicators(user.uid, orgId).catch(() => []),
+                ]);
+                if (!cancelled) {
+                    if (settings) setDeclarationSettings(settings);
+                    setHealthIndicators(indicators);
+                }
+            } catch (err) {
+                console.error('[Dashboard] Auto-init device demo sandbox failed:', err);
+                autoSeedInFlightRef.current.delete(orgId);
+            } finally {
+                if (!cancelled) setIsAutoSeedingDemo(false);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [user.uid, user.currentOrganizationId, user.isGuest]);
 
     // Declaration State
     const [declarationSettings, setDeclarationSettings] = useState<DeclarationSettings | null>(null);
@@ -2119,15 +2173,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
 
 
-                    {/* 評審 Demo 沙盒專用工具列（僅在 DEMO_ORG_ID 組織下顯示，正式組織完全隱藏） */}
-                    {!user.isGuest && user.currentOrganizationId === DEMO_ORG_ID && (
+                    {/* 評審 Demo 沙盒專用工具列（各裝置獨立沙盒皆顯示，正式組織完全隱藏） */}
+                    {!user.isGuest && isDemoSandboxOrg(user.currentOrganizationId) && (
                         <div className="w-full max-w-full bg-indigo-950/85 border border-indigo-400/40 rounded-xl p-3 sm:px-4 sm:py-2.5 flex flex-col md:flex-row md:flex-wrap md:items-center justify-between gap-2.5 text-white shadow-md overflow-hidden">
                             <div className="flex items-center gap-2 text-xs min-w-0">
                                 <span className="px-2 py-0.5 rounded bg-indigo-500/30 border border-indigo-300/40 text-indigo-200 font-bold shrink-0">
                                     評審體驗專區
                                 </span>
                                 <span className="text-slate-200 font-medium leading-snug break-words min-w-0">
-                                    測完或需要重新體驗可一鍵恢復初始狀態。
+                                    已在本裝置啟用測試，操作與重置皆不影響其他評審
                                 </span>
                             </div>
                             <div className="grid grid-cols-2 md:flex md:flex-wrap items-center gap-2 w-full md:w-auto">
@@ -2151,14 +2205,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 </button>
                                 <button
                                     type="button"
-                                    disabled={isResettingDemoBanner}
+                                    disabled={isResettingDemoBanner || isAutoSeedingDemo}
                                     onClick={async () => {
-                                        if (!window.confirm('確定要將示範區恢復為初始測試資料嗎？（約需數秒鐘，完成後將自動重新整理）')) return;
+                                        const targetSandboxId = user.currentOrganizationId || DEMO_ORG_ID;
+                                        if (!window.confirm('確定要將本裝置的示範資料恢復為初始狀態嗎？（不會影響其他評審，完成後將自動重新整理）')) return;
                                         setIsResettingDemoBanner(true);
                                         try {
                                             await resetDemoSandbox(
                                                 { uid: user.uid, email: user.email, displayName: user.displayName },
-                                                DEMO_ORG_ID
+                                                targetSandboxId
                                             );
                                             await queryClient.invalidateQueries();
                                             window.location.reload();
@@ -2176,8 +2231,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         </div>
                     )}
 
-                    {/* 一鍵恢復示範資料全螢幕讀取視窗 */}
-                    {isResettingDemoBanner && (
+                    {/* 一鍵恢復／首次自動準備示範資料全螢幕讀取視窗 */}
+                    {(isResettingDemoBanner || isAutoSeedingDemo) && (
                         <div className="fixed inset-0 z-[999] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
                             <div className="w-full max-w-sm rounded-2xl bg-white text-slate-800 shadow-2xl border border-indigo-100 p-6 flex flex-col items-center text-center space-y-4">
                                 <div className="relative flex items-center justify-center w-14 h-14 rounded-full bg-indigo-50 border border-indigo-200">
@@ -2185,10 +2240,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 </div>
                                 <div className="space-y-1.5">
                                     <h3 className="text-base font-extrabold text-slate-900">
-                                        正在恢復示範資料，請稍候...
+                                        {isAutoSeedingDemo ? '正在準備本裝置專屬示範資料，請稍候...' : '正在恢復示範資料，請稍候...'}
                                     </h3>
                                     <p className="text-xs text-slate-500 leading-relaxed">
-                                        系統正在清除測試紀錄並重建示範設備、平面圖與歷史報表，完成後將自動重新整理畫面（請勿關閉視窗）。
+                                        {isAutoSeedingDemo
+                                            ? '系統正在為本裝置建立獨立測試沙盒（設備、平面圖與歷史報表），操作與重置皆不影響其他評審。'
+                                            : '系統正在清除本裝置測試紀錄並重建示範設備、平面圖與歷史報表，完成後將自動重新整理畫面（請勿關閉視窗）。'}
                                     </p>
                                 </div>
                                 <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">

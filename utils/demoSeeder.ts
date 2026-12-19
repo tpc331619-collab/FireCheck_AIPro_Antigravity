@@ -1,13 +1,13 @@
 import {
     collection,
     doc,
+    getDoc,
     getDocs,
     query,
     setDoc,
     where,
     writeBatch,
     addDoc,
-    deleteDoc,
 } from 'firebase/firestore';
 import QRCode from 'qrcode';
 import { db } from '../services/firebase';
@@ -25,7 +25,63 @@ import {
 
 /** 評審專用獨立沙盒組織 ID（硬性鎖定，絕對不會影響正式組織資料） */
 export const DEMO_ORG_ID = 'demo-judge-sandbox';
+export const DEMO_SANDBOX_PREFIX = 'demo-judge-sandbox-';
 export const DEMO_ORG_NAME = '評審體驗示範中心 (Demo)';
+export const DEVICE_SANDBOX_STORAGE_KEY = 'fsippro_device_demo_sandbox_id';
+
+/** 判斷是否為評審 Demo 沙盒組織（含主模板 ID 與各裝置自動派發之獨立沙盒 ID） */
+export function isDemoSandboxOrg(orgId?: string | null): boolean {
+    if (!orgId) return false;
+    return orgId === DEMO_ORG_ID || orgId.startsWith(DEMO_SANDBOX_PREFIX);
+}
+
+/** 判斷兩個組織 ID 是否屬於同一個邏輯組織（將各裝置獨立沙盒視為「評審體驗示範中心 (Demo)」） */
+export function isSameLogicalOrg(a?: string | null, b?: string | null): boolean {
+    if (!a && !b) return true;
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return isDemoSandboxOrg(a) && isDemoSandboxOrg(b);
+}
+
+/** 取得或建立本瀏覽器裝置專屬的獨立 Demo 沙盒 ID（永久存於 localStorage，關閉視窗或登出重登皆保留進度） */
+export function getOrCreateDeviceDemoOrgId(): string {
+    try {
+        const existing = localStorage.getItem(DEVICE_SANDBOX_STORAGE_KEY);
+        if (existing && existing.startsWith(DEMO_SANDBOX_PREFIX) && existing.length >= DEMO_SANDBOX_PREFIX.length + 6) {
+            return existing;
+        }
+        const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+        let token = '';
+        for (let i = 0; i < 8; i++) {
+            token += chars[Math.floor(Math.random() * chars.length)];
+        }
+        const created = `${DEMO_SANDBOX_PREFIX}${token}`;
+        localStorage.setItem(DEVICE_SANDBOX_STORAGE_KEY, created);
+        return created;
+    } catch {
+        return DEMO_ORG_ID;
+    }
+}
+
+/** 若目標組織為評審 Demo 區，自動轉發至本裝置專屬獨立沙盒 ID；正式組織則原封不動回傳 */
+export function mapOrgIdForDevice(orgId?: string | null): string | undefined {
+    if (!orgId) return undefined;
+    if (isDemoSandboxOrg(orgId)) {
+        return getOrCreateDeviceDemoOrgId();
+    }
+    return orgId;
+}
+
+/** 檢查指定裝置沙盒是否已在雲端完成初始化（僅花費 1 次單文件讀取） */
+export async function isDemoSandboxSeeded(targetOrgId: string): Promise<boolean> {
+    if (!db || !isDemoSandboxOrg(targetOrgId)) return true;
+    try {
+        const snap = await getDoc(doc(db, 'declarations', targetOrgId));
+        return snap.exists();
+    } catch {
+        return false;
+    }
+}
 
 // 產生乾淨的 SVG 平面圖 Data URI（無外部圖床與 CORS 風險）
 const buildDemoFloorPlanSvg = (title: string, subTitle: string): string => {
@@ -108,7 +164,7 @@ function getDemoCheckItemsByName(name: string): CustomCheckItem[] {
 }
 
 async function deleteCollectionByOrg(collectionName: string, orgId: string): Promise<void> {
-    if (!db || orgId !== DEMO_ORG_ID) return;
+    if (!db || !isDemoSandboxOrg(orgId)) return;
     const snap = await getDocs(query(collection(db, collectionName), where('organizationId', '==', orgId)));
     if (snap.empty) return;
 
@@ -142,13 +198,13 @@ export interface DemoResetResult {
 
 /**
  * 一鍵初始化／重置評審專用 Demo 沙盒資料
- * 僅限 DEMO_ORG_ID，絕不觸碰任何正式組織資料
+ * 支援主模板 DEMO_ORG_ID 與每台裝置專屬沙盒 demo-judge-sandbox-*，絕不觸碰任何正式組織資料
  */
 export async function resetDemoSandbox(
     currentUser: { uid: string; email: string | null; displayName?: string | null },
     targetOrgId: string = DEMO_ORG_ID
 ): Promise<DemoResetResult> {
-    if (targetOrgId !== DEMO_ORG_ID) {
+    if (!isDemoSandboxOrg(targetOrgId)) {
         throw new Error('安全攔截：禁止對非 Demo 組織執行重置操作');
     }
     if (!db) {
@@ -158,81 +214,83 @@ export async function resetDemoSandbox(
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
 
-    // 1. 建立／更新 Demo 沙盒組織（若為一般評審帳號且組織已存在，略過權限限制）
-    try {
-        await setDoc(
-            doc(db, 'organizations', DEMO_ORG_ID),
-            {
-                name: DEMO_ORG_NAME,
-                description: '評審專用獨立測試沙盒（可隨時一鍵重置，不影響正式場域）',
-                createdBy: currentUser.uid,
-                createdAt: now,
-                updatedAt: now,
-            },
-            { merge: true }
-        );
+    // 1. 僅在操作主模板組織 DEMO_ORG_ID 時維護組織與成員清單（各裝置子沙盒不寫入 organizations，避免污染管理員下拉選單）
+    if (targetOrgId === DEMO_ORG_ID) {
+        try {
+            await setDoc(
+                doc(db, 'organizations', DEMO_ORG_ID),
+                {
+                    name: DEMO_ORG_NAME,
+                    description: '評審專用獨立測試沙盒（各裝置自動隔離，不影響正式場域）',
+                    createdBy: currentUser.uid,
+                    createdAt: now,
+                    updatedAt: now,
+                },
+                { merge: true }
+            );
 
-        const memberSnap = await getDocs(
-            query(
-                collection(db, 'organizationMembers'),
-                where('organizationId', '==', DEMO_ORG_ID),
-                where('userId', '==', currentUser.uid)
-            )
-        );
-        if (memberSnap.empty) {
-            await addDoc(collection(db, 'organizationMembers'), {
-                organizationId: DEMO_ORG_ID,
-                userId: currentUser.uid,
-                userEmail: currentUser.email || '',
-                userName: currentUser.displayName || currentUser.email?.split('@')[0] || 'Admin',
-                role: 'admin',
-                joinedAt: now,
-            });
-        }
-
-        // 清理已不在白名單或重複的 Demo 組織成員紀錄
-        const [allDemoMembers, whitelistSnap] = await Promise.all([
-            getDocs(query(collection(db, 'organizationMembers'), where('organizationId', '==', DEMO_ORG_ID))),
-            getDocs(collection(db, 'whitelist')),
-        ]);
-        const validEmails = new Set(
-            whitelistSnap.docs.map(d => String(d.data().email || d.id).trim().toLowerCase())
-        );
-        if (currentUser.email) validEmails.add(currentUser.email.trim().toLowerCase());
-
-        const seenEmails = new Set<string>();
-        const memberCleanupBatch = writeBatch(db);
-        let hasCleanup = false;
-        allDemoMembers.docs.forEach((mDoc) => {
-            const email = String(mDoc.data().userEmail || '').trim().toLowerCase();
-            if (!email || !validEmails.has(email) || seenEmails.has(email)) {
-                memberCleanupBatch.delete(mDoc.ref);
-                hasCleanup = true;
-            } else {
-                seenEmails.add(email);
+            const memberSnap = await getDocs(
+                query(
+                    collection(db, 'organizationMembers'),
+                    where('organizationId', '==', DEMO_ORG_ID),
+                    where('userId', '==', currentUser.uid)
+                )
+            );
+            if (memberSnap.empty) {
+                await addDoc(collection(db, 'organizationMembers'), {
+                    organizationId: DEMO_ORG_ID,
+                    userId: currentUser.uid,
+                    userEmail: currentUser.email || '',
+                    userName: currentUser.displayName || currentUser.email?.split('@')[0] || 'Admin',
+                    role: 'admin',
+                    joinedAt: now,
+                });
             }
-        });
-        if (hasCleanup) {
-            await memberCleanupBatch.commit();
+
+            // 清理已不在白名單或重複的 Demo 組織成員紀錄
+            const [allDemoMembers, whitelistSnap] = await Promise.all([
+                getDocs(query(collection(db, 'organizationMembers'), where('organizationId', '==', DEMO_ORG_ID))),
+                getDocs(collection(db, 'whitelist')),
+            ]);
+            const validEmails = new Set(
+                whitelistSnap.docs.map(d => String(d.data().email || d.id).trim().toLowerCase())
+            );
+            if (currentUser.email) validEmails.add(currentUser.email.trim().toLowerCase());
+
+            const seenEmails = new Set<string>();
+            const memberCleanupBatch = writeBatch(db);
+            let hasCleanup = false;
+            allDemoMembers.docs.forEach((mDoc) => {
+                const email = String(mDoc.data().userEmail || '').trim().toLowerCase();
+                if (!email || !validEmails.has(email) || seenEmails.has(email)) {
+                    memberCleanupBatch.delete(mDoc.ref);
+                    hasCleanup = true;
+                } else {
+                    seenEmails.add(email);
+                }
+            });
+            if (hasCleanup) {
+                await memberCleanupBatch.commit();
+            }
+        } catch (e) {
+            console.warn('[DemoSeeder] Skip org/member upsert (likely non-admin judge):', e);
         }
-    } catch (e) {
-        console.warn('[DemoSeeder] Skip org/member upsert (likely non-admin judge):', e);
     }
 
-    // 2. 並行清空 Demo 組織舊資料（不動任何其他組織）
+    // 2. 並行清空該沙盒自身舊資料（僅清 targetOrgId，完全不影響其他評審沙盒或正式組織）
     const currentYear = new Date().getFullYear();
     await Promise.all([
-        deleteCollectionByOrg('equipments', DEMO_ORG_ID),
-        deleteCollectionByOrg('abnormalRecords', DEMO_ORG_ID),
-        deleteCollectionByOrg('maps', DEMO_ORG_ID),
-        deleteCollectionByOrg('health', DEMO_ORG_ID),
-        deleteCollectionByOrg('healthHistory', DEMO_ORG_ID),
-        deleteCollectionByOrg(`reports_${currentYear}`, DEMO_ORG_ID),
-        deleteCollectionByOrg(`reports_${currentYear - 1}`, DEMO_ORG_ID),
-        deleteCollectionByOrg('reports', DEMO_ORG_ID),
+        deleteCollectionByOrg('equipments', targetOrgId),
+        deleteCollectionByOrg('abnormalRecords', targetOrgId),
+        deleteCollectionByOrg('maps', targetOrgId),
+        deleteCollectionByOrg('health', targetOrgId),
+        deleteCollectionByOrg('healthHistory', targetOrgId),
+        deleteCollectionByOrg(`reports_${currentYear}`, targetOrgId),
+        deleteCollectionByOrg(`reports_${currentYear - 1}`, targetOrgId),
+        deleteCollectionByOrg('reports', targetOrgId),
     ]);
     try {
-        localStorage.removeItem(`declaration_${DEMO_ORG_ID}`);
+        localStorage.removeItem(`declaration_${targetOrgId}`);
     } catch {
         // ignore
     }
@@ -243,7 +301,7 @@ export async function resetDemoSandbox(
     const DAY_MS = 24 * 60 * 60 * 1000;
     const defaultNextDeclDate = new Date(nowTs + 45 * DAY_MS).toISOString().slice(0, 10);
     const defaultLastDeclDate = new Date(nowTs - 320 * DAY_MS).toISOString().slice(0, 10);
-    await setDoc(doc(db, 'declarations', DEMO_ORG_ID), {
+    await setDoc(doc(db, 'declarations', targetOrgId), {
         nextDate: defaultNextDeclDate,
         cycle: '1_YEAR',
         lastModified: nowTs,
@@ -269,7 +327,7 @@ export async function resetDemoSandbox(
         '滅火設備': ['乾粉滅火器', '二氧化碳滅火器', '室內消防栓'],
         '警報與避難': ['火警自動警報設備', '緊急照明燈', '出口標示燈'],
     };
-    await setDoc(doc(db, 'hierarchies', DEMO_ORG_ID), hierarchy);
+    await setDoc(doc(db, 'hierarchies', targetOrgId), hierarchy);
 
     // 4. 寫入 24 具示範設備（6 紅燈待檢 + 4 黃燈預警 + 14 綠燈完成）
     const equipSpecs: Array<{
@@ -315,10 +373,10 @@ export async function resetDemoSandbox(
 
     const equipBatch = writeBatch(db);
     equipSpecs.forEach((spec) => {
-        const ref = doc(db, 'equipments', `${DEMO_ORG_ID}_${spec.id}`);
+        const ref = doc(db, 'equipments', `${targetOrgId}_${spec.id}`);
         const payload: Omit<EquipmentDefinition, 'id'> = {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
+            organizationId: targetOrgId,
             siteName: spec.siteName,
             buildingName: spec.buildingName,
             name: spec.name,
@@ -343,8 +401,8 @@ export async function resetDemoSandbox(
     const abnormalSeeds: Array<Omit<AbnormalRecord, 'id'>> = [
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
-            equipmentId: `${DEMO_ORG_ID}_demo_dn42`,
+            organizationId: targetOrgId,
+            equipmentId: `${targetOrgId}_demo_dn42`,
             equipmentName: '乾粉滅火器',
             barcode: 'DN42',
             siteName: '示範儲運中心',
@@ -362,8 +420,8 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
-            equipmentId: `${DEMO_ORG_ID}_demo_dn23`,
+            organizationId: targetOrgId,
+            equipmentId: `${targetOrgId}_demo_dn23`,
             equipmentName: '乾粉滅火器',
             barcode: 'DN23',
             siteName: '示範儲運中心',
@@ -380,8 +438,8 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
-            equipmentId: `${DEMO_ORG_ID}_demo_dn51`,
+            organizationId: targetOrgId,
+            equipmentId: `${targetOrgId}_demo_dn51`,
             equipmentName: '乾粉滅火器',
             barcode: 'DN51',
             siteName: '示範儲運中心',
@@ -397,8 +455,8 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
-            equipmentId: `${DEMO_ORG_ID}_demo_dn15`,
+            organizationId: targetOrgId,
+            equipmentId: `${targetOrgId}_demo_dn15`,
             equipmentName: '乾粉滅火器',
             barcode: 'DN15',
             siteName: '示範儲運中心',
@@ -418,8 +476,8 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
-            equipmentId: `${DEMO_ORG_ID}_demo_dn11`,
+            organizationId: targetOrgId,
+            equipmentId: `${targetOrgId}_demo_dn11`,
             equipmentName: '室內消防栓',
             barcode: 'DN11',
             siteName: '示範儲運中心',
@@ -446,7 +504,7 @@ export async function resetDemoSandbox(
     // 6. 寫入 2 張示範平面圖與點位
     const map1: Omit<EquipmentMap, 'id'> = {
         userId: currentUser.uid,
-        organizationId: DEMO_ORG_ID,
+        organizationId: targetOrgId,
         name: '示範主倉 1F & 油品室平面圖',
         imageUrl: buildDemoFloorPlanSvg('主倉 1F 作業區 (示範平面圖)', '油品倉庫區'),
         rotation: 0,
@@ -466,7 +524,7 @@ export async function resetDemoSandbox(
     };
     const map2: Omit<EquipmentMap, 'id'> = {
         userId: currentUser.uid,
-        organizationId: DEMO_ORG_ID,
+        organizationId: targetOrgId,
         name: '示範主倉 2F 平面圖',
         imageUrl: buildDemoFloorPlanSvg('主倉 2F 儲區 (示範平面圖)', '電氣機房'),
         rotation: 0,
@@ -489,7 +547,7 @@ export async function resetDemoSandbox(
     const healthSeeds: Array<Omit<HealthIndicator, 'id'>> = [
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
+            organizationId: targetOrgId,
             buildingName: '主倉1F',
             equipmentName: '乾粉滅火器藥劑效期',
             startDate: new Date(now - 340 * DAY).toISOString().slice(0, 10),
@@ -498,7 +556,7 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
+            organizationId: targetOrgId,
             buildingName: '油品倉庫1F',
             equipmentName: '室內消防栓水帶耐壓測試',
             startDate: new Date(now - 180 * DAY).toISOString().slice(0, 10),
@@ -507,7 +565,7 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
+            organizationId: targetOrgId,
             buildingName: '主倉2F',
             equipmentName: '緊急照明燈備援電池換新',
             startDate: new Date(now - 90 * DAY).toISOString().slice(0, 10),
@@ -516,7 +574,7 @@ export async function resetDemoSandbox(
         },
         {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
+            organizationId: targetOrgId,
             buildingName: '主倉2F',
             equipmentName: '火警受信總機年度校正',
             startDate: new Date(now - 260 * DAY).toISOString().slice(0, 10),
@@ -539,7 +597,7 @@ export async function resetDemoSandbox(
         abnormalItems?: string[]
     ): InspectionItem => ({
         id: `demo_item_${ts}_${idx}`,
-        equipmentId: `${DEMO_ORG_ID}_${spec.id}`,
+        equipmentId: `${targetOrgId}_${spec.id}`,
         type: spec.name,
         name: spec.name,
         barcode: spec.barcode,
@@ -627,7 +685,7 @@ export async function resetDemoSandbox(
         const reportBatch = writeBatch(db);
         reportBatch.set(reportRef, {
             userId: currentUser.uid,
-            organizationId: DEMO_ORG_ID,
+            organizationId: targetOrgId,
             buildingName: plan.buildingName,
             inspectorName: plan.inspectorName,
             date: plan.ts,
@@ -644,12 +702,77 @@ export async function resetDemoSandbox(
     await Promise.all(reportBatchCommits);
 
     return {
-        orgId: DEMO_ORG_ID,
+        orgId: targetOrgId,
         orgName: DEMO_ORG_NAME,
         equipmentCount: equipSpecs.length,
         abnormalPendingCount: 3,
         mapCount: 2,
     };
+}
+
+/**
+ * 管理員專用：一鍵清理所有評審裝置產生的暫存子沙盒資料（demo-judge-sandbox-*）
+ * 絕對不會觸碰任何正式組織資料，且保留基礎 DEMO_ORG_ID 組織結構
+ */
+export async function cleanupAllDeviceDemoSandboxes(): Promise<{ deletedDocs: number }> {
+    if (!db) throw new Error('Firebase 尚未初始化');
+
+    const currentYear = new Date().getFullYear();
+    const orgScopedCollections = [
+        'equipments',
+        'abnormalRecords',
+        'maps',
+        'health',
+        'healthHistory',
+        `reports_${currentYear}`,
+        `reports_${currentYear - 1}`,
+        'reports',
+    ];
+
+    let totalDeleted = 0;
+
+    for (const colName of orgScopedCollections) {
+        const snap = await getDocs(
+            query(
+                collection(db, colName),
+                where('organizationId', '>=', DEMO_SANDBOX_PREFIX),
+                where('organizationId', '<=', `${DEMO_SANDBOX_PREFIX}\uf8ff`)
+            )
+        );
+        if (snap.empty) continue;
+
+        const refs = snap.docs.map((d) => d.ref);
+        if (colName === 'reports' || colName.startsWith('reports_')) {
+            const subSnaps = await Promise.all(
+                snap.docs.map((rDoc) => getDocs(collection(db!, colName, rDoc.id, 'items')))
+            );
+            subSnaps.forEach((s) => s.docs.forEach((d) => refs.push(d.ref)));
+        }
+
+        for (let i = 0; i < refs.length; i += 400) {
+            const batch = writeBatch(db);
+            refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+            await batch.commit();
+        }
+        totalDeleted += refs.length;
+    }
+
+    // 清理 declarations 與 hierarchies 中 docId 以 demo-judge-sandbox- 開頭的子沙盒設定
+    for (const metaCol of ['declarations', 'hierarchies']) {
+        const snap = await getDocs(collection(db, metaCol));
+        const matching = snap.docs.filter((d) => d.id.startsWith(DEMO_SANDBOX_PREFIX));
+        if (matching.length > 0) {
+            for (let i = 0; i < matching.length; i += 400) {
+                const batch = writeBatch(db);
+                matching.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+                await batch.commit();
+            }
+            totalDeleted += matching.length;
+        }
+    }
+
+    StorageService.clearCaches();
+    return { deletedDocs: totalDeleted };
 }
 
 /** 下載測試用設備 QR Code PNG 圖檔（供無鏡頭桌機評審上傳掃碼實測） */

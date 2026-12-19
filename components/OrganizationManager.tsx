@@ -3,6 +3,7 @@ import { X, Users, Plus, Trash2, UserMinus, Building2 } from 'lucide-react';
 import { StorageService } from '../services/storageService';
 import { Organization, OrganizationMember, OrganizationRole, UserProfile } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
+import { isSameLogicalOrg } from '../utils/demoSeeder';
 
 interface OrganizationManagerProps {
     user: UserProfile;
@@ -82,7 +83,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
 
             // Select current org or stay on personal if selectedOrg is null
             if (currentOrgId) {
-                const current = orgs.find(o => o.id === currentOrgId);
+                const current = orgs.find(o => isSameLogicalOrg(o.id, currentOrgId));
                 setSelectedOrg(current || null);
             } else {
                 // Logic update: If allowPersonalWorkspace is FALSE, try to pick first org
@@ -312,7 +313,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                                                     {org.description}
                                                 </div>
                                             )}
-                                            {currentOrgId === org.id && (
+                                            {isSameLogicalOrg(currentOrgId, org.id) && (
                                                 <div className="text-xs text-blue-600 dark:text-blue-400 mt-1">
                                                     {t('currentOrganization')}
                                                 </div>
@@ -362,7 +363,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                                                 {selectedOrg.name}
                                             </h3>
                                             <div className="flex gap-2">
-                                                {currentOrgId !== selectedOrg.id && (
+                                                {!isSameLogicalOrg(currentOrgId, selectedOrg.id) && (
                                                     <button
                                                         onClick={() => handleSwitchOrg(selectedOrg.id)}
                                                         className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm"
