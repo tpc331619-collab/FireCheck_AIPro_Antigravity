@@ -77,24 +77,18 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
 
                 // 智慧近拍鏡頭選擇：
                 // iPhone Pro 等多鏡頭手機若直接走預設主鏡頭 (48MP 1x)，物理最近對焦距離達 20cm+ 會覺得太遠；
-                // 優先選用支援近距離微距合焦的「三鏡頭／雙廣角／超廣角」後置鏡頭，並自動套用 1.3x 黃金倍率（距離約 8~11cm，比原本 0.5x 貼拍再遠一點點且完全清晰）
-                let usedWideMacroBase = false;
+                // 優先選用支援多焦段無損切換＋微距自動合焦的「三鏡頭／雙廣角／雙鏡頭」融合後置相機（2x/3x/4x 畫質最銳利），無融合鏡頭則走標準主後置鏡頭
                 let started = false;
 
                 try {
                     const devices = await Html5Qrcode.getCameras();
                     if (devices && devices.length > 0) {
-                        const fusionMacroCam = devices.find((d) =>
-                            /triple|dual wide|三鏡頭|雙廣角/i.test(d.label)
+                        const fusionCam = devices.find((d) =>
+                            /triple|dual wide|dual camera|三鏡頭|雙廣角|雙鏡頭/i.test(d.label)
                         );
-                        const ultraWideCam = devices.find((d) =>
-                            /ultra.?wide|超廣角/i.test(d.label)
-                        );
-                        const preferredCloseCam = fusionMacroCam || ultraWideCam;
 
-                        if (preferredCloseCam) {
-                            await scanner.start(preferredCloseCam.id, config, onDecoded, () => { });
-                            usedWideMacroBase = true;
+                        if (fusionCam) {
+                            await scanner.start(fusionCam.id, config, onDecoded, () => { });
                             started = true;
                         }
                     }
@@ -133,18 +127,18 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                     advanced: [{ focusMode: 'continuous' } as any],
                                 });
                             }
-                            if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1.2) {
+                            if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max >= 2) {
                                 const minZ = Math.max(1, caps.zoom.min || 1);
-                                const maxZ = Math.min(4, caps.zoom.max);
+                                const maxZ = Math.min(6, caps.zoom.max);
                                 setZoomRange({ min: minZ, max: maxZ });
 
-                                // 若為超廣角／三鏡頭基底，自動推進至 1.3x（比原本 1.0x 距離稍遠一點點、約 8~11cm 即可清晰秒掃）
-                                if (usedWideMacroBase && maxZ >= 1.3 && minZ <= 1.3) {
-                                    await scanner.applyVideoConstraints({
-                                        advanced: [{ zoom: 1.3 } as any],
-                                    });
-                                    setZoomLevel(1.3);
-                                }
+                                // 預設直接推進至 3x（若裝置上限不足 3x 則取最高可用檔位），站著免貼近即可清晰秒掃
+                                const tiers = [2, 3, 4].filter((z) => z >= minZ && z <= maxZ);
+                                const defaultTier = tiers.includes(3) ? 3 : tiers[tiers.length - 1] || Math.min(3, maxZ);
+                                await scanner.applyVideoConstraints({
+                                    advanced: [{ zoom: defaultTier } as any],
+                                });
+                                setZoomLevel(defaultTier);
                             }
                         }
                     } catch {
@@ -316,10 +310,10 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                         <div className="absolute inset-x-1 top-1/2 h-0.5 bg-red-500/80 animate-pulse" />
                                     </div>
 
-                                    {/* 近拍距離倍率微調（預設 1.3x 黃金距離，亦可一鍵切 1x 更近或 1.6x/2x 更遠） */}
+                                    {/* 距離倍率切換（2x / 3x / 4x，預設 3x） */}
                                     {zoomRange && isScanning && (
                                         <div className="absolute bottom-2 left-2 z-20 flex items-center gap-0.5 bg-black/60 backdrop-blur-md p-0.5 rounded-full border border-white/20">
-                                            {[1, 1.3, 1.6, 2]
+                                            {[2, 3, 4]
                                                 .filter((z) => z >= zoomRange.min && z <= zoomRange.max)
                                                 .map((z) => (
                                                     <button
@@ -336,7 +330,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                                                 console.error('Zoom change failed:', err);
                                                             }
                                                         }}
-                                                        className={`px-2 py-0.5 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                                                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-black transition-all cursor-pointer ${
                                                             Math.abs(zoomLevel - z) < 0.05
                                                                 ? 'bg-yellow-400 text-slate-950 shadow'
                                                                 : 'text-white/90 hover:bg-white/15'
@@ -371,7 +365,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                     )}
                                 </div>
                                 <p className="text-[11px] text-slate-500 text-center pt-1 pb-0.5 px-2 font-medium">
-                                    將條碼置於框內即可自動辨識（約 <strong className="text-slate-700">8 ~ 11 公分</strong>）
+                                    將條碼置於框內即可自動辨識（預設 <strong className="text-slate-700">3x</strong>，可切 <strong className="text-slate-700">2x / 4x</strong> 調整遠近）
                                 </p>
                             </>
                         )}
