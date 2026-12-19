@@ -4807,16 +4807,32 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
 
 
-                                                <div className="p-4 bg-yellow-50 rounded-xl border border-yellow-100">
-                                                    <h5 className="font-bold text-yellow-800 text-sm mb-2 flex items-center gap-2">
-                                                        <Info className="w-4 h-4" />
-                                                        {t('regulationReminder')}
-                                                    </h5>
-                                                    <ul className="text-xs text-yellow-800/80 space-y-1 list-disc list-inside font-medium">
-                                                        <li>{t('regulationItem1')}</li>
-                                                        <li>{t('regulationItem2')}</li>
-                                                        <li>{t('regulationNote')}</li>
+                                                <div className="p-4 bg-amber-50 rounded-2xl border-2 border-amber-400 border-l-[6px] border-l-amber-500 shadow-sm space-y-2.5">
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <h5 className="font-black text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                                                            <span className="w-6 h-6 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                                                                <AlertTriangle className="w-3.5 h-3.5 stroke-[2.5px]" />
+                                                            </span>
+                                                            {t('regulationReminder')}
+                                                        </h5>
+                                                        <span className="text-[11px] font-extrabold text-amber-950 bg-amber-200/90 border border-amber-400/80 px-2 py-0.5 rounded-md shrink-0">
+                                                            消防法第 9 條
+                                                        </span>
+                                                    </div>
+                                                    <ul className="text-[13px] text-slate-900 space-y-1.5 font-bold pl-1">
+                                                        <li className="flex items-start gap-2">
+                                                            <span className="w-2 h-2 rounded-full bg-red-600 mt-1.5 shrink-0" />
+                                                            <span>{t('regulationItem1')}</span>
+                                                        </li>
+                                                        <li className="flex items-start gap-2">
+                                                            <span className="w-2 h-2 rounded-full bg-amber-600 mt-1.5 shrink-0" />
+                                                            <span>{t('regulationItem2')}</span>
+                                                        </li>
                                                     </ul>
+                                                    <div className="px-3 py-2 rounded-xl bg-amber-200/75 border border-amber-400/70 text-xs sm:text-[13px] font-extrabold text-slate-950 flex items-center gap-2">
+                                                        <Info className="w-4 h-4 text-amber-900 shrink-0" />
+                                                        <span>{t('regulationNote')}</span>
+                                                    </div>
                                                 </div>
                                             </div>
                                         )}

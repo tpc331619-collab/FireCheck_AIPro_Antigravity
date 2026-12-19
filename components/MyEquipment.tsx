@@ -298,11 +298,23 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
+    // 自動產生絕不與現有設備衝突的唯一副本編號（如 AL01-COPY、AL01-COPY2...）
+    const existingCodes = new Set(
+      allEquipment.map(eq => (eq.barcode || '').trim().toUpperCase())
+    );
+    const baseCode = (item.barcode || 'EQ').trim().toUpperCase().replace(/-COPY\d*$/i, '');
+    let candidateCode = `${baseCode}-COPY`;
+    let suffix = 2;
+    while (existingCodes.has(candidateCode)) {
+      candidateCode = `${baseCode}-COPY${suffix}`;
+      suffix++;
+    }
+
     const newItem: Partial<EquipmentDefinition> = {
       ...item,
       // Don't set id - let Firestore generate it
       name: `${item.name}${t('copiedSuffix')}`,
-      barcode: `${item.barcode}-COPY`,
+      barcode: candidateCode,
       updatedAt: Date.now(),
       createdAt: Date.now(),
       // Fix: Reset inspection status for copied items

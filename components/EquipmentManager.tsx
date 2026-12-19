@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { ArrowLeft, Save, Plus, Trash2, Eye, Gauge, ClipboardCheck, LayoutList, Download, QrCode, CalendarClock, Calendar, CheckCircle, Bell, Mail, ChevronDown, ChevronUp, Image as ImageIcon, Upload, Database, AlertTriangle, Tag, X } from 'lucide-react';
 import { THEME_COLORS, EQUIPMENT_HIERARCHY } from '../constants';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -8,7 +8,8 @@ const COMMON_UNITS = ['MPa', 'kgf/cm²', 'psi', 'bar', 'V', 'A', 'mA', 'kW', 'Hz
 import { StorageService } from '../services/storageService';
 import { calculateNextInspectionDate } from '../utils/dateUtils';
 import QRCode from 'qrcode';
-import { useSaveEquipment } from '../hooks/useSystemData';
+import { useSaveEquipment, useEquipment } from '../hooks/useSystemData';
+import CustomAlertModal from './CustomAlertModal';
 
 interface EquipmentManagerProps {
   user: UserProfile;
@@ -56,6 +57,31 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
   const [collapsedCategories, setCollapsedCategories] = useState<Set<CheckCategory>>(new Set(['visual', 'performance', 'comprehensive']));
 
   const saveMutation = useSaveEquipment(user);
+  const { data: existingEquipment = [] } = useEquipment(user);
+  const barcodeInputRef = useRef<HTMLInputElement | null>(null);
+  const [duplicateAlert, setDuplicateAlert] = useState<{
+    isOpen: boolean;
+    code: string;
+    conflictName: string;
+    conflictLocation: string;
+  }>({
+    isOpen: false,
+    code: '',
+    conflictName: '',
+    conflictLocation: '',
+  });
+
+  const normalizedInputBarcode = barcode.trim().toUpperCase();
+  const conflictingEquipment = useMemo(() => {
+    if (!normalizedInputBarcode) return null;
+    return (
+      existingEquipment.find(
+        (eq) =>
+          eq.id !== initialData?.id &&
+          (eq.barcode || '').trim().toUpperCase() === normalizedInputBarcode
+      ) || null
+    );
+  }, [existingEquipment, normalizedInputBarcode, initialData?.id]);
 
   // Validation errors state
   const [validationErrors, setValidationErrors] = useState<{
@@ -63,6 +89,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
     buildingName?: boolean;
     name?: boolean;
     barcode?: boolean;
+    frequency?: boolean;
     checkItems?: boolean;
   }>({});
 
@@ -445,16 +472,43 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
       return;
     }
 
+    // 檢查設備編號是否重複（同時比對快取與最新資料庫清單，新增與編輯皆嚴格禁止重複編號）
+    const cleanBarcode = barcode.trim().toUpperCase();
+    let duplicateTarget = conflictingEquipment;
+    if (!duplicateTarget) {
+      try {
+        const latestDefs = await StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId);
+        duplicateTarget =
+          latestDefs.find(
+            (eq) =>
+              eq.id !== initialData?.id &&
+              (eq.barcode || '').trim().toUpperCase() === cleanBarcode
+          ) || null;
+      } catch (checkErr) {
+        console.warn('[EquipmentManager] Duplicate check fallback warning:', checkErr);
+      }
+    }
+
+    if (duplicateTarget) {
+      setValidationErrors(prev => ({ ...prev, barcode: true }));
+      setDuplicateAlert({
+        isOpen: true,
+        code: cleanBarcode,
+        conflictName: duplicateTarget.name || '未命名設備',
+        conflictLocation: [duplicateTarget.siteName, duplicateTarget.buildingName].filter(Boolean).join(' · ') || '未指定位置',
+      });
+      return;
+    }
 
     setIsSaving(true);
     const definition: Partial<EquipmentDefinition> & Omit<EquipmentDefinition, 'id'> = {
       ...(initialData?.id ? { id: initialData.id } : {}), // Only include id if editing existing equipment
       userId: user.uid,
       organizationId: user.currentOrganizationId,
-      siteName,
-      buildingName,
-      name,
-      barcode,
+      siteName: siteName.trim(),
+      buildingName: buildingName.trim(),
+      name: name.trim(),
+      barcode: cleanBarcode,
       checkFrequency: finalFrequency,
       checkStartDate: new Date(startDate).getTime(),
 
@@ -930,6 +984,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                     {t('equipmentId')} <span className="text-red-500">*</span>
                   </label>
                   <input
+                    ref={barcodeInputRef}
                     type="text"
                     value={barcode}
                     onChange={e => {
@@ -939,17 +994,25 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                       }
                     }}
                     placeholder={t('enterBarcode')}
-                    className={`w-full p-3 bg-white border-2 rounded-lg text-slate-900 focus:outline-none transition-all ${validationErrors.barcode
-                      ? 'border-red-500 focus:border-red-600'
+                    className={`w-full p-3 bg-white border-2 rounded-lg text-slate-900 font-mono focus:outline-none transition-all ${validationErrors.barcode || conflictingEquipment
+                      ? 'border-red-500 bg-red-50/30 focus:border-red-600'
                       : 'border-slate-200 focus:border-teal-500'
                       }`}
                   />
-                  {validationErrors.barcode && (
+                  {conflictingEquipment ? (
+                    <p className="text-xs text-red-600 font-bold mt-1 flex items-start gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      <span>
+                        編號「{normalizedInputBarcode}」已被「{conflictingEquipment.name}
+                        {conflictingEquipment.buildingName ? `（${conflictingEquipment.buildingName}）` : ''}」使用，請勿重複
+                      </span>
+                    </p>
+                  ) : validationErrors.barcode ? (
                     <p className="text-xs text-red-500 mt-1 flex items-center gap-1">
                       <AlertTriangle className="w-3 h-3" />
                       {t('fillRequired')}
                     </p>
-                  )}
+                  ) : null}
                 </div>
 
                 {/* Photo Upload - Admin Bypass */}
@@ -1196,6 +1259,21 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
             </div>
           </div>
         )}
+        {/* 設備編號重複攔截提醒視窗 */}
+        <CustomAlertModal
+          isOpen={duplicateAlert.isOpen}
+          type="alert"
+          title="設備編號重複，無法儲存"
+          message={`設備編號「${duplicateAlert.code}」已存在於系統中：\n\n• 既有設備：${duplicateAlert.conflictName}\n• 所在位置：${duplicateAlert.conflictLocation}\n\n每具設備編號必須唯一，請更換為其他編號後再儲存。`}
+          confirmText="我知道了，修改編號"
+          onConfirm={() => {
+            setDuplicateAlert(prev => ({ ...prev, isOpen: false }));
+            setTimeout(() => {
+              barcodeInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              barcodeInputRef.current?.focus();
+            }, 80);
+          }}
+        />
       </div>
     </div>
   );

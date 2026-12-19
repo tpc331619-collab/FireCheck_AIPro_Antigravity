@@ -31,9 +31,12 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
     const [isScanning, setIsScanning] = useState(false);
     const [hasTorch, setHasTorch] = useState(false);
     const [isTorchOn, setIsTorchOn] = useState(false);
+    const [zoomRange, setZoomRange] = useState<{ min: number; max: number } | null>(null);
+    const [zoomLevel, setZoomLevel] = useState<number>(1);
     const [isPhotoPreviewOpen, setIsPhotoPreviewOpen] = useState(false);
     const isPhotoPreviewOpenRef = useRef(false);
     isPhotoPreviewOpenRef.current = isPhotoPreviewOpen;
+    const hasBottomPhoto = Boolean(expectedBarcode && equipmentPhotoUrl);
 
     useEffect(() => {
         let isMounted = true;
@@ -41,34 +44,16 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
         const startScanner = async () => {
             try {
                 // Ensure DOM is ready
-                await new Promise(resolve => setTimeout(resolve, 300));
+                await new Promise(resolve => setTimeout(resolve, 180));
                 if (!isMounted) return;
 
                 const scanner = new Html5Qrcode('qr-reader');
                 scannerRef.current = scanner;
 
-                // TRY to find back camera explicitly
-                const devices = await Html5Qrcode.getCameras();
-                let backCameraId = null;
-
-                if (devices && devices.length > 0) {
-                    // Look for back camera in label
-                    const backDev = devices.find(d =>
-                        d.label.toLowerCase().includes('back') ||
-                        d.label.toLowerCase().includes('rear') ||
-                        d.label.toLowerCase().includes('environment')
-                    );
-                    backCameraId = backDev ? backDev.id : devices[devices.length - 1].id;
-                }
-
+                // 不設定 qrbox 裁切，讓引擎 100% 全畫面解碼（貼近掃描壓到框線邊緣也能秒讀，不因裁掉白邊而失效）
                 const config = {
-                    fps: 20, // 提升掃描頻率,更靈敏
-                    qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
-                        // 精簡橫向掃描窗（同時兼顧一維條碼與 QR Code，不佔滿整個畫面）
-                        const w = Math.max(60, Math.min(viewfinderWidth - 12, Math.floor(viewfinderWidth * 0.86)));
-                        const h = Math.max(60, Math.min(viewfinderHeight - 12, Math.floor(viewfinderHeight * 0.82)));
-                        return { width: w, height: h };
-                    },
+                    fps: 24,
+                    aspectRatio: hasBottomPhoto ? 1.333334 : 1.0,
                     formatsToSupport: [
                         Html5QrcodeSupportedFormats.QR_CODE,
                         Html5QrcodeSupportedFormats.CODE_128,
@@ -77,35 +62,59 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                         Html5QrcodeSupportedFormats.EAN_8
                     ],
                     experimentalFeatures: {
-                        useBarCodeDetectorIfSupported: true // 啟用硬體加速
+                        useBarCodeDetectorIfSupported: true // 啟用硬體加速 BarcodeDetector
                     }
                 };
 
-                // 簡單選擇後置鏡頭
-                const cameraSelector = backCameraId || { facingMode: 'environment' };
+                const onDecoded = (decodedText: string) => {
+                    // 當使用者正點開「實景照片」全螢幕檢閱時，自動暫停觸發掃碼跳頁
+                    if (isPhotoPreviewOpenRef.current) return;
+                    if (isMounted) {
+                        onScanSuccess(decodedText);
+                        stopScanner();
+                    }
+                };
 
-                await scanner.start(
-                    cameraSelector,
-                    config,
-                    (decodedText) => {
-                        // 當使用者正點開「實景照片」全螢幕檢閱時，自動暫停觸發掃碼跳頁，避免看圖到一半被背景鏡頭打斷
-                        if (isPhotoPreviewOpenRef.current) return;
-                        if (isMounted) {
-                            onScanSuccess(decodedText);
-                            stopScanner();
-                        }
-                    },
-                    () => { }
-                );
+                // 優先使用瀏覽器原生 { facingMode: 'environment' }，確保繁體中文手機選中「主後置廣角／自動微距鏡頭」，
+                // 避免舊邏輯因中文名稱不含 'back' 而誤選最後一顆望遠鏡頭（導致近距離無法對焦模糊）
+                try {
+                    await scanner.start({ facingMode: 'environment' }, config, onDecoded, () => { });
+                } catch {
+                    const devices = await Html5Qrcode.getCameras();
+                    if (!devices || devices.length === 0) {
+                        throw new Error('No camera found');
+                    }
+                    const backDev = devices.find(d =>
+                        /back|rear|environment|後|背面/i.test(d.label) &&
+                        !/tele|望遠|長焦/i.test(d.label)
+                    );
+                    const fallbackCamId = backDev ? backDev.id : devices[0].id;
+                    await scanner.start(fallbackCamId, config, onDecoded, () => { });
+                }
 
                 if (isMounted) {
                     setIsScanning(true);
 
-                    // Torch check
+                    // 啟用連續自動對焦 (continuous autofocus)、手電筒與光學／硬體倍率能力偵測
                     try {
-                        const track = scanner.getRunningTrackCapabilities();
-                        if (track && 'torch' in track) setHasTorch(true);
-                    } catch (e) { }
+                        const caps: any = scanner.getRunningTrackCapabilities();
+                        if (caps) {
+                            if ('torch' in caps) setHasTorch(true);
+                            if (caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1.2) {
+                                setZoomRange({
+                                    min: Math.max(1, caps.zoom.min || 1),
+                                    max: Math.min(4, caps.zoom.max),
+                                });
+                            }
+                            if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+                                await scanner.applyVideoConstraints({
+                                    advanced: [{ focusMode: 'continuous' } as any],
+                                });
+                            }
+                        }
+                    } catch {
+                        // 部分瀏覽器不支援進階鏡頭參數時安全略過
+                    }
                 }
             } catch (err: any) {
                 console.error('Scanner error:', err);
@@ -249,11 +258,13 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                             </div>
                         ) : (
                             <>
-                                <div className="relative w-full h-40 sm:h-44 overflow-hidden bg-slate-950 rounded-xl">
-                                    <div
-                                        id="qr-reader"
-                                        className="w-full h-full [&_video]:!w-full [&_video]:!h-full [&_video]:!object-cover"
-                                    />
+                                <div
+                                    className={`relative w-full overflow-hidden bg-slate-950 rounded-xl ${
+                                        hasBottomPhoto ? 'min-h-[230px]' : 'min-h-[290px]'
+                                    }`}
+                                >
+                                    {/* 不強制改變 video 高度與 object-cover，確保解碼畫布與畫面比例 1:1 零變形 */}
+                                    <div id="qr-reader" className="w-full" />
 
                                     {!isScanning && (
                                         <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-400 pointer-events-none">
@@ -261,11 +272,46 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                         </div>
                                     )}
 
-                                    {/* Visual Scanning Guide / Red Line */}
-                                    <div className="absolute inset-x-0 top-1/2 h-0.5 bg-red-500 z-10 animate-pulse pointer-events-none opacity-60"></div>
+                                    {/* 寬幅大尺寸對準外框（僅作視覺引導，實際全畫面 100% 皆可感應解碼） */}
+                                    <div className="absolute inset-3.5 sm:inset-4 pointer-events-none z-10">
+                                        <span className="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] border-white rounded-tl-md shadow-sm" />
+                                        <span className="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] border-white rounded-tr-md shadow-sm" />
+                                        <span className="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] border-white rounded-bl-md shadow-sm" />
+                                        <span className="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-white rounded-br-md shadow-sm" />
+                                        <div className="absolute inset-x-1 top-1/2 h-0.5 bg-red-500/80 animate-pulse" />
+                                    </div>
 
-                                    {/* Overlay Corners */}
-                                    <div className="absolute inset-0 border-[12px] sm:border-[16px] border-black/30 pointer-events-none z-10"></div>
+                                    {/* 近拍放大倍率切換（支援硬體變焦之手機可一鍵拉近，在最佳對焦距離 10~15cm 下輕鬆拍清小條碼） */}
+                                    {zoomRange && isScanning && (
+                                        <div className="absolute bottom-2.5 left-2.5 z-20 flex items-center gap-1 bg-black/55 backdrop-blur-md p-1 rounded-full border border-white/20">
+                                            {[1, 1.5, 2]
+                                                .filter((z) => z >= zoomRange.min && z <= zoomRange.max)
+                                                .map((z) => (
+                                                    <button
+                                                        key={z}
+                                                        type="button"
+                                                        onClick={async (e) => {
+                                                            e.stopPropagation();
+                                                            try {
+                                                                await scannerRef.current?.applyVideoConstraints({
+                                                                    advanced: [{ zoom: z } as any],
+                                                                });
+                                                                setZoomLevel(z);
+                                                            } catch (err) {
+                                                                console.error('Zoom change failed:', err);
+                                                            }
+                                                        }}
+                                                        className={`px-2 py-0.5 rounded-full text-[11px] font-black transition-all cursor-pointer ${
+                                                            zoomLevel === z
+                                                                ? 'bg-yellow-400 text-slate-950 shadow'
+                                                                : 'text-white/90 hover:bg-white/15'
+                                                        }`}
+                                                    >
+                                                        {z}x
+                                                    </button>
+                                                ))}
+                                        </div>
+                                    )}
 
                                     {/* Torch Button Overlay */}
                                     {hasTorch && isScanning && (
@@ -290,7 +336,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                                     )}
                                 </div>
                                 <p className="text-xs text-slate-500 text-center py-1.5 px-2 font-medium">
-                                    {t('alignBarcode')}
+                                    建議距離 <strong className="text-slate-700">10 ~ 15 公分</strong> 對準條碼（小條碼可點左下 <strong className="text-slate-700">1.5x / 2x</strong> 拉近更清晰）
                                 </p>
                             </>
                         )}

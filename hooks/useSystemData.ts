@@ -359,11 +359,8 @@ export function useSaveEquipment(user: UserProfile) {
 
     return useMutation({
         mutationFn: (data: EquipmentDefinition) => {
-            // If data has an ID that doesn't start with 'local_', it might be an update.
-            // However, StorageService.saveEquipmentDefinition uses addDoc (creates new).
-            // We need to check if we should call updateEquipmentDefinition or saveEquipmentDefinition.
-            // For simplicity and to match EquipmentManager logic, we use a helper approach.
-            if (data.id && !data.id.startsWith('local_') && !data.id.includes('COPY')) {
+            // 只要帶有既有 id（含體驗模式 local_* 與雲端 doc id），皆走更新流程，避免編輯時誤新增重複項目
+            if (data.id) {
                 return StorageService.updateEquipmentDefinition(data as any).then(() => data.id);
             }
             return StorageService.saveEquipmentDefinition(data, user.uid, user.currentOrganizationId);
