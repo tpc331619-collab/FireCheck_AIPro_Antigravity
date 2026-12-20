@@ -1637,7 +1637,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                             <div
                                                                 key={m.marker.id}
                                                                 data-marker-item
-                                                                className={`absolute rounded-full select-none group cursor-grab ${m.dotSizeClass}
+                                                                className={`absolute rounded-full select-none group cursor-grab after:content-[''] after:absolute after:-inset-2 after:rounded-full ${m.dotSizeClass}
                                                                 ${draggingMarkerId === m.marker.id ? 'opacity-90 scale-125 cursor-grabbing z-30 ring-2 ring-blue-500' : 'hover:scale-125 hover:z-30 z-10'}
                                                                 ${selectedMarkerId === m.marker.id ? 'ring-[3px] ring-blue-500/90 z-20' : ''}
                                                             `}

@@ -253,6 +253,15 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     const pointerMoveRafRef = useRef<number | null>(null);
     const pendingPanPosRef = useRef<{ x: number; y: number } | null>(null);
     const pendingPinchZoomRef = useRef<number | null>(null);
+    const tapGestureRef = useRef<{
+        pointerId: number;
+        startX: number;
+        startY: number;
+        startTime: number;
+        initialLabelMarkerId: string | null;
+        canceled: boolean;
+    } | null>(null);
+    const lastSmartTapTsRef = useRef<number>(0);
 
     useEffect(() => {
         return () => {
@@ -771,12 +780,110 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
     }, [zoom, rotation, baseMapSize?.w, baseMapSize?.h]);
 
+    // --- 智慧觸控點擊吸附（解決手機手指點擊 10px 小圓點容易滑出邊界沒反應的問題，同時在密集區精準選中距離最近的燈號） ---
+    const handleViewportPointerDownCapture = (e: React.PointerEvent) => {
+        const targetEl = e.target as HTMLElement;
+        if (targetEl.closest('[data-hud-overlay]')) return;
+
+        // 若已有另一指按住（雙指縮放），取消單擊判定
+        if (activePointersRef.current.size >= 1 || (tapGestureRef.current && tapGestureRef.current.pointerId !== e.pointerId)) {
+            if (tapGestureRef.current) tapGestureRef.current.canceled = true;
+            return;
+        }
+
+        const labelEl = targetEl.closest('[data-marker-label-id]') as HTMLElement | null;
+        tapGestureRef.current = {
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            startTime: Date.now(),
+            initialLabelMarkerId: labelEl ? labelEl.getAttribute('data-marker-label-id') : null,
+            canceled: false,
+        };
+    };
+
+    const handleViewportPointerMoveCapture = (e: React.PointerEvent) => {
+        const g = tapGestureRef.current;
+        if (!g || g.canceled || g.pointerId !== e.pointerId) return;
+        const maxSlop = e.pointerType === 'touch' ? 14 : 8;
+        if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) > maxSlop) {
+            g.canceled = true;
+        }
+    };
+
+    const handleViewportPointerUpCapture = (e: React.PointerEvent) => {
+        const g = tapGestureRef.current;
+        if (g && g.pointerId === e.pointerId) {
+            tapGestureRef.current = null;
+        }
+        if (!g || g.canceled || g.pointerId !== e.pointerId || !currentMap) return;
+
+        const targetEl = e.target as HTMLElement;
+        if (targetEl.closest('[data-hud-overlay]')) return;
+
+        const maxSlop = e.pointerType === 'touch' ? 14 : 8;
+        if (Date.now() - g.startTime > 650 || Math.hypot(e.clientX - g.startX, e.clientY - g.startY) > maxSlop) {
+            return;
+        }
+
+        // 1. 若直接點在某個設備編號微標籤上，直接觸發該設備
+        if (g.initialLabelMarkerId) {
+            const labelMarker = currentMap.markers.find(
+                (mk) => mk.id === g.initialLabelMarkerId && !!mk.equipmentId
+            );
+            if (labelMarker) {
+                lastSmartTapTsRef.current = Date.now();
+                handleMarkerClick(labelMarker);
+                return;
+            }
+        }
+
+        // 2. 計算手指按壓中心點與畫面上所有可互動燈號的真實螢幕像素距離，自動吸附至最近的一顆燈號（觸控半徑 28px = 直徑 56px 感應區）
+        const boxEl = mapImageBoxRef.current;
+        if (!boxEl) return;
+
+        const tapX = (g.startX + e.clientX) / 2;
+        const tapY = (g.startY + e.clientY) / 2;
+        const snapRadiusPx = e.pointerType === 'touch' ? 28 : 16;
+
+        const dotNodes = boxEl.querySelectorAll<HTMLElement>('[data-marker-id]');
+        let bestMarkerId: string | null = null;
+        let bestDist = Infinity;
+
+        dotNodes.forEach((node) => {
+            const mId = node.getAttribute('data-marker-id');
+            if (!mId) return;
+            const rect = node.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return;
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            const dist = Math.hypot(tapX - cx, tapY - cy);
+            if (dist <= snapRadiusPx && dist < bestDist) {
+                bestDist = dist;
+                bestMarkerId = mId;
+            }
+        });
+
+        if (bestMarkerId) {
+            const matched = currentMap.markers.find(
+                (mk) => mk.id === bestMarkerId && !!mk.equipmentId
+            );
+            if (matched) {
+                lastSmartTapTsRef.current = Date.now();
+                handleMarkerClick(matched);
+            }
+        }
+    };
+
     // --- Drag, Pan & Multi-Touch Pinch-to-Zoom Handlers ---
     const handlePointerDown = (e: React.PointerEvent) => {
         const targetEl = e.target as HTMLElement;
-        if (targetEl.closest('button') || targetEl.closest('[data-hud-overlay]')) return;
+        if (targetEl.closest('[data-hud-overlay]')) return;
 
         activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activePointersRef.current.size >= 2 && tapGestureRef.current) {
+            tapGestureRef.current.canceled = true;
+        }
         try {
             (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         } catch {
@@ -1486,11 +1593,15 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                     return (
                         <button
                             key={`${marker.id}-${renderKey}`}
-                            onClick={() => handleMarkerClick(marker)}
+                            data-marker-id={isInteractable ? marker.id : undefined}
+                            onClick={() => {
+                                if (Date.now() - lastSmartTapTsRef.current < 400) return;
+                                handleMarkerClick(marker);
+                            }}
                             disabled={!isInteractable}
                             className={`group absolute rounded-full pointer-events-auto transition-transform ${dotSizeClass}
                                 ${isCurrentPos || isNextTarget ? 'z-30' : 'z-20'}
-                                ${isInteractable ? 'hover:scale-125 hover:z-50 hover:opacity-100 cursor-pointer' : 'cursor-default opacity-80'}
+                                ${isInteractable ? "after:content-[''] after:absolute after:-inset-2 after:rounded-full hover:scale-125 active:scale-150 hover:z-50 hover:opacity-100 cursor-pointer" : 'cursor-default opacity-80'}
                                 ${shouldDim ? 'opacity-25' : ''}
                             `}
                             style={{
@@ -1537,9 +1648,13 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         >
                             <div className={wrapperProps.className} style={wrapperProps.style}>
                                 <span
+                                    data-marker-label-id={m.isInteractable ? m.marker.id : undefined}
                                     onClick={
                                         m.isInteractable
-                                            ? () => handleMarkerClick(m.marker)
+                                            ? () => {
+                                                  if (Date.now() - lastSmartTapTsRef.current < 400) return;
+                                                  handleMarkerClick(m.marker);
+                                              }
                                             : undefined
                                     }
                                     className={`px-1 py-[1px] rounded-[3px] bg-white/95 font-bold leading-tight tracking-tight whitespace-nowrap select-none shadow-[0_1px_2px_rgba(15,23,42,0.14)] border ${
@@ -1797,6 +1912,12 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             {/* Map Container（全圖 <= 100% 時鎖定置中一般游標；放大 > 100% 時顯示手掌拖曳游標並限制邊界） */}
             <div
                 ref={mapViewportRef}
+                onPointerDownCapture={handleViewportPointerDownCapture}
+                onPointerMoveCapture={handleViewportPointerMoveCapture}
+                onPointerUpCapture={handleViewportPointerUpCapture}
+                onPointerCancelCapture={() => {
+                    tapGestureRef.current = null;
+                }}
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}

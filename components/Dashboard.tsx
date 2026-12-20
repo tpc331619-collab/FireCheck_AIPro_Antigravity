@@ -21,6 +21,7 @@ import {
     resetDemoSandbox,
     isDemoSandboxOrg,
     isDemoSandboxSeeded,
+    upgradeLegacyDemoPhotosIfNeeded,
 } from '../utils/demoSeeder';
 import CustomAlertModal from './CustomAlertModal';
 import { NotificationBell } from './NotificationBell';
@@ -385,7 +386,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         let cancelled = false;
         (async () => {
             const alreadySeeded = await isDemoSandboxSeeded(orgId);
-            if (cancelled || alreadySeeded) return;
+            if (cancelled) return;
+            if (alreadySeeded) {
+                // 若既有沙盒仍是舊版 DEMO 藍框 SVG，背景無痛替換為真實消防設備照片（不洗掉既有測試進度）
+                const upgraded = await upgradeLegacyDemoPhotosIfNeeded(orgId);
+                if (!cancelled && upgraded) {
+                    await queryClient.invalidateQueries();
+                }
+                return;
+            }
 
             autoSeedInFlightRef.current.add(orgId);
             setIsAutoSeedingDemo(true);
@@ -2800,7 +2809,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.0.3
+                                    V 3.0.4
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className={`font-mono font-semibold tracking-tight ${isDarkBg ? 'text-white/90' : 'text-slate-600'}`}>

@@ -103,19 +103,16 @@ const buildDemoFloorPlanSvg = (title: string, subTitle: string): string => {
     return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
 
-// 產生乾淨的設備/異常現場示意圖 Data URI
-const buildDemoPhotoSvg = (label: string, accent: string): string => {
-    const svg = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 320" width="480" height="320">
-  <rect width="480" height="320" fill="#0f172a"/>
-  <rect x="20" y="20" width="440" height="280" rx="16" fill="#1e293b" stroke="${accent}" stroke-width="4"/>
-  <circle cx="240" cy="135" r="46" fill="${accent}" fill-opacity="0.2" stroke="${accent}" stroke-width="3"/>
-  <text x="240" y="143" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="bold" fill="#f8fafc">DEMO</text>
-  <text x="240" y="220" text-anchor="middle" font-family="sans-serif" font-size="20" font-weight="bold" fill="#e2e8f0">${label}</text>
-  <text x="240" y="255" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#94a3b8">評審體驗示範存證照片</text>
-</svg>`.trim();
-    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-};
+// 依據設備類型對應真實消防設備現場實景照片（置於 public/demo-photos/，去識別化且免外部圖床與 CORS 風險）
+export function getDemoEquipmentPhotoUrl(name: string): string {
+    const clean = (name || '').trim();
+    if (clean.includes('二氧化碳')) return '/demo-photos/co2_extinguisher.jpg';
+    if (clean.includes('消防栓')) return '/demo-photos/fire_hydrant.jpg';
+    if (clean.includes('緊急照明') || clean.includes('照明燈')) return '/demo-photos/emergency_light.jpg';
+    if (clean.includes('出口') || clean.includes('標示燈')) return '/demo-photos/exit_sign.jpg';
+    if (clean.includes('火警') || clean.includes('警報')) return '/demo-photos/fire_alarm.jpg';
+    return '/demo-photos/dry_powder.jpg';
+}
 
 const DEFAULT_EXTINGUISHER_CHECKS: CustomCheckItem[] = [
     { id: 'chk_gauge', name: '壓力錶指針位於綠色區域', category: 'visual', inputType: 'boolean' },
@@ -388,7 +385,7 @@ export async function resetDemoSandbox(
             equipmentType: spec.name,
             lastInspectedDate: now - spec.daysAgo * DAY,
             checkItems: getDemoCheckItemsByName(spec.name),
-            photoUrl: buildDemoPhotoSvg(`${spec.name} (${spec.barcode})`, '#3b82f6'),
+            photoUrl: getDemoEquipmentPhotoUrl(spec.name),
             tags: spec.tags || [],
             createdAt: now - 60 * DAY,
             updatedAt: now,
@@ -413,7 +410,7 @@ export async function resetDemoSandbox(
             abnormalValue: '0.55 MPa',
             thresholdMode: 'range',
             status: 'pending',
-            abnormalPhotoUrl: buildDemoPhotoSvg('DN42 壓力偏低異常現場', '#ef4444'),
+            abnormalPhotoUrl: '/demo-photos/defect_low_pressure.jpg',
             createdAt: now - 3 * DAY,
             updatedAt: now - 3 * DAY,
             tags: ['#重點區域'],
@@ -431,7 +428,7 @@ export async function resetDemoSandbox(
             abnormalReason: '噴射軟管接頭處出現老化龜裂，建議立即更換備品',
             abnormalValue: '異常',
             status: 'pending',
-            abnormalPhotoUrl: buildDemoPhotoSvg('DN23 噴管龜裂現場存證', '#f97316'),
+            abnormalPhotoUrl: '/demo-photos/defect_cracked_hose.jpg',
             createdAt: now - 2 * DAY,
             updatedAt: now - 2 * DAY,
             tags: ['#高風險'],
@@ -449,7 +446,7 @@ export async function resetDemoSandbox(
             abnormalReason: '安全插梢脫落，現場已先標示待補封條',
             abnormalValue: '異常',
             status: 'pending',
-            abnormalPhotoUrl: buildDemoPhotoSvg('DN51 插梢脫落異常現場', '#ef4444'),
+            abnormalPhotoUrl: '/demo-photos/defect_missing_pin.jpg',
             createdAt: now - 4 * DAY,
             updatedAt: now - 4 * DAY,
         },
@@ -469,8 +466,8 @@ export async function resetDemoSandbox(
             fixedDate: now - 10 * DAY,
             fixedCategory: '更換耗材配件',
             fixedNotes: '已補裝全新安全插梢與鉛封並確認壓力正常',
-            abnormalPhotoUrl: buildDemoPhotoSvg('DN15 改善前：封條缺失', '#f97316'),
-            fixedPhotoUrl: buildDemoPhotoSvg('DN15 改善後：已換新封條', '#10b981'),
+            abnormalPhotoUrl: '/demo-photos/defect_missing_pin.jpg',
+            fixedPhotoUrl: '/demo-photos/dry_powder.jpg',
             createdAt: now - 12 * DAY,
             updatedAt: now - 10 * DAY,
         },
@@ -490,8 +487,8 @@ export async function resetDemoSandbox(
             fixedDate: now - 15 * DAY,
             fixedCategory: '現場維修調整',
             fixedNotes: '已更換耐壓橡膠墊片並複測無漏水',
-            abnormalPhotoUrl: buildDemoPhotoSvg('DN11 改善前：接頭滲水', '#f97316'),
-            fixedPhotoUrl: buildDemoPhotoSvg('DN11 改善後：已更換墊片', '#10b981'),
+            abnormalPhotoUrl: '/demo-photos/fire_hydrant.jpg',
+            fixedPhotoUrl: '/demo-photos/fire_hydrant.jpg',
             createdAt: now - 18 * DAY,
             updatedAt: now - 15 * DAY,
         },
@@ -773,6 +770,64 @@ export async function cleanupAllDeviceDemoSandboxes(): Promise<{ deletedDocs: nu
 
     StorageService.clearCaches();
     return { deletedDocs: totalDeleted };
+}
+
+/**
+ * 若既有 Demo 沙盒仍留有舊版 SVG 示意圖框，自動無痛升級為對應類別之真實設備與缺失照片（不清除評審既有測試紀錄）
+ */
+export async function upgradeLegacyDemoPhotosIfNeeded(targetOrgId: string): Promise<boolean> {
+    if (!db || !isDemoSandboxOrg(targetOrgId)) return false;
+    try {
+        const [eqSnap, abSnap] = await Promise.all([
+            getDocs(query(collection(db, 'equipments'), where('organizationId', '==', targetOrgId))),
+            getDocs(query(collection(db, 'abnormalRecords'), where('organizationId', '==', targetOrgId))),
+        ]);
+
+        const batch = writeBatch(db);
+        let updatedCount = 0;
+
+        eqSnap.docs.forEach((d) => {
+            const data = d.data();
+            const url = String(data.photoUrl || '');
+            if (url.startsWith('data:image/svg+xml')) {
+                batch.update(d.ref, {
+                    photoUrl: getDemoEquipmentPhotoUrl(String(data.name || '')),
+                });
+                updatedCount++;
+            }
+        });
+
+        abSnap.docs.forEach((d) => {
+            const data = d.data();
+            const abUrl = String(data.abnormalPhotoUrl || '');
+            const fxUrl = String(data.fixedPhotoUrl || '');
+            const updates: Record<string, string> = {};
+            if (abUrl.startsWith('data:image/svg+xml')) {
+                const reason = String(data.abnormalReason || '');
+                if (reason.includes('壓力')) updates.abnormalPhotoUrl = '/demo-photos/defect_low_pressure.jpg';
+                else if (reason.includes('軟管') || reason.includes('龜裂')) updates.abnormalPhotoUrl = '/demo-photos/defect_cracked_hose.jpg';
+                else if (reason.includes('插梢') || reason.includes('封條')) updates.abnormalPhotoUrl = '/demo-photos/defect_missing_pin.jpg';
+                else updates.abnormalPhotoUrl = getDemoEquipmentPhotoUrl(String(data.equipmentName || ''));
+            }
+            if (fxUrl.startsWith('data:image/svg+xml')) {
+                updates.fixedPhotoUrl = getDemoEquipmentPhotoUrl(String(data.equipmentName || ''));
+            }
+            if (Object.keys(updates).length > 0) {
+                batch.update(d.ref, updates);
+                updatedCount++;
+            }
+        });
+
+        if (updatedCount > 0) {
+            await batch.commit();
+            StorageService.clearCaches();
+            return true;
+        }
+        return false;
+    } catch (e) {
+        console.warn('[DemoSeeder] Auto-upgrade legacy SVG photos skipped:', e);
+        return false;
+    }
 }
 
 /** 下載測試用設備 QR Code PNG 圖檔（供無鏡頭桌機評審上傳掃碼實測） */
