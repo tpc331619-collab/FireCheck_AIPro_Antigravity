@@ -18,6 +18,8 @@ function getGitUpdateTime(): string {
     return `${get('year')}/${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;
   };
   try {
+    const dirty = execSync('git status --porcelain', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+    if (dirty) return formatTW(new Date());
     const iso = execSync('git log -1 --format=%cI', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
     if (iso) return formatTW(new Date(iso));
   } catch {

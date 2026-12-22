@@ -21,6 +21,7 @@ import {
     HealthIndicator,
     InspectionItem,
     InspectionStatus,
+    LightSettings,
 } from '../types';
 
 /** 評審專用獨立沙盒組織 ID（硬性鎖定，絕對不會影響正式組織資料） */
@@ -286,8 +287,30 @@ export async function resetDemoSandbox(
         deleteCollectionByOrg(`reports_${currentYear - 1}`, targetOrgId),
         deleteCollectionByOrg('reports', targetOrgId),
     ]);
+
+    // 同步將「燈號規則設定」恢復為標準預設值（紅燈 <=2天、黃燈 <=5天、綠燈 >=7天、異常橘色、已完成綠色）
+    const defaultLightSettings: LightSettings & { organizationId: string } = {
+        abnormal: { color: '#f97316' },
+        red: { days: 2, color: '#ef4444' },
+        yellow: { days: 5, color: '#facc15' },
+        green: { days: 7, color: '#10b981' },
+        completed: { color: '#10b981' },
+        organizationId: targetOrgId,
+    };
+    await setDoc(doc(db, 'settings', `lights_${targetOrgId}`), defaultLightSettings);
+
+    // 清除本機針對此沙盒的所有快取（含燈號快取 rq_light_*、申報快取 cached_decl_*、設備與歷史快取），保留沙盒綁定 ID
     try {
-        localStorage.removeItem(`declaration_${targetOrgId}`);
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k) continue;
+            if (k === DEVICE_SANDBOX_STORAGE_KEY || k.startsWith('lastOrgId_')) continue;
+            if (k.includes(targetOrgId)) {
+                keysToRemove.push(k);
+            }
+        }
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
     } catch {
         // ignore
     }
@@ -754,10 +777,14 @@ export async function cleanupAllDeviceDemoSandboxes(): Promise<{ deletedDocs: nu
         totalDeleted += refs.length;
     }
 
-    // 清理 declarations 與 hierarchies 中 docId 以 demo-judge-sandbox- 開頭的子沙盒設定
-    for (const metaCol of ['declarations', 'hierarchies']) {
+    // 清理 declarations、hierarchies 與 settings(lights_*) 中屬於子沙盒的設定文件
+    for (const metaCol of ['declarations', 'hierarchies', 'settings']) {
         const snap = await getDocs(collection(db, metaCol));
-        const matching = snap.docs.filter((d) => d.id.startsWith(DEMO_SANDBOX_PREFIX));
+        const matching = snap.docs.filter((d) =>
+            metaCol === 'settings'
+                ? d.id.startsWith(`lights_${DEMO_SANDBOX_PREFIX}`)
+                : d.id.startsWith(DEMO_SANDBOX_PREFIX)
+        );
         if (matching.length > 0) {
             for (let i = 0; i < matching.length; i += 400) {
                 const batch = writeBatch(db);

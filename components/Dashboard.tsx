@@ -152,6 +152,13 @@ const CARTOON_AVATARS = [
     "https://api.dicebear.com/9.x/avataaars/svg?seed=Ginger"
 ];
 
+// 100% 離線與防火牆免疫的本機向量字首頭像（當 Google lh3 頭像限流或外部圖床失敗時自動無縫接手，絕不破圖）
+const buildLocalFallbackAvatar = (label?: string | null): string => {
+    const ch = (label || 'U').trim().charAt(0).toUpperCase() || 'U';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4f46e5"/><stop offset="100%" stop-color="#0284c7"/></linearGradient></defs><rect width="96" height="96" rx="48" fill="url(#g)"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="42" font-weight="800">${ch.replace(/[<>&"']/g, '')}</text></svg>`;
+    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+};
+
 const getEquipmentIcon = (name: string) => {
     if (!name) return <Box className="w-5 h-5 text-slate-400" />;
     if (name.includes('滅火')) return <Flame className="w-5 h-5 text-orange-500" />;
@@ -377,14 +384,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         loadOrgName();
     }, [user.currentOrganizationId, user.uid]);
 
-    // 評審本機專屬沙盒首次進入自動初始化（若該裝置沙盒已存在則完全保留測試進度，關閉視窗或重新登入皆不遺失）
+    // 評審本機專屬沙盒首次進入自動初始化（訪客模式亦會自動將主模板舊版 SVG 照片無痛升級為真實照片）
     useEffect(() => {
         const orgId = user.currentOrganizationId;
-        if (user.isGuest || !user.uid || !orgId || !isDemoSandboxOrg(orgId)) return;
+        if (!user.uid || !orgId || !isDemoSandboxOrg(orgId)) return;
         if (autoSeedInFlightRef.current.has(orgId)) return;
 
         let cancelled = false;
         (async () => {
+            if (user.isGuest) {
+                const upgraded = await upgradeLegacyDemoPhotosIfNeeded(orgId);
+                if (!cancelled && upgraded) {
+                    await queryClient.invalidateQueries();
+                }
+                return;
+            }
             const alreadySeeded = await isDemoSandboxSeeded(orgId);
             if (cancelled) return;
             if (alreadySeeded) {
@@ -1082,10 +1096,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     }, [user?.uid, user?.currentOrganizationId]);
 
     useEffect(() => {
-        if (isSettingsOpen && settingsTab === 'LIGHTS' && currentLightSettings && !lightSettings) {
+        if (isSettingsOpen && settingsTab === 'LIGHTS' && currentLightSettings) {
             setLightSettings(JSON.parse(JSON.stringify(currentLightSettings)));
         }
-    }, [isSettingsOpen, settingsTab, currentLightSettings, lightSettings]);
+    }, [isSettingsOpen, settingsTab, currentLightSettings]);
 
     const handleSaveLightSettings = async () => {
         if (!lightSettings) return;
@@ -1119,12 +1133,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     // Declaration Records State & Handlers
     const [isAddingRecord, setIsAddingRecord] = useState(false);
-    const [isDeclRecordsExpanded, setIsDeclRecordsExpanded] = useState(false);
+    const [isDeclConfigExpanded, setIsDeclConfigExpanded] = useState(false);
     const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
 
     useEffect(() => {
         if (isSettingsOpen) {
-            setIsDeclRecordsExpanded(false);
+            // 預設將「週期與基準日設定」收折（僅在尚未設定基準日時自動展開引導設定）
+            setIsDeclConfigExpanded(!declarationSettings?.nextDate);
             setIsAddingRecord(false);
             setEditingRecordId(null);
         }
@@ -1158,7 +1173,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             notes: ''
         });
         setEditingRecordId(null);
-        setIsDeclRecordsExpanded(true);
         setIsAddingRecord(true);
     };
 
@@ -1941,7 +1955,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 className="text-[10px] sm:text-[11px] font-bold bg-gradient-to-r from-amber-200 via-amber-400 to-amber-200 bg-clip-text text-transparent tracking-[0.22em] sm:tracking-[0.26em] -mt-0.5 leading-none ml-0.5 drop-shadow-sm whitespace-nowrap"
                                 style={{ fontFamily: "'Noto Serif TC', 'Noto Sans TC', serif" }}
                             >
-                                消防安全巡檢平台
+                                消防安全檢查系統
                             </span>
                         </div>
                         {/* Guest Timer Display */}
@@ -2056,7 +2070,19 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }}
                             >
                                 <div className="w-full h-full rounded-full bg-white p-[2px] overflow-hidden">
-                                    <img src={user.photoURL || CARTOON_AVATARS[0]} alt="Avatar" className="w-full h-full object-cover rounded-full" />
+                                    <img
+                                        src={user.photoURL || CARTOON_AVATARS[0]}
+                                        alt=""
+                                        referrerPolicy="no-referrer"
+                                        onError={(e) => {
+                                            const img = e.currentTarget;
+                                            const fallback = buildLocalFallbackAvatar(user.displayName || user.email);
+                                            if (img.src !== fallback) {
+                                                img.src = fallback;
+                                            }
+                                        }}
+                                        className="w-full h-full object-cover rounded-full"
+                                    />
                                 </div>
                                 <SyncStatusBadge className="sm:hidden" />
                             </div>
@@ -2819,7 +2845,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.0.4
+                                    V 3.0.6
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className={`font-mono font-semibold tracking-tight ${isDarkBg ? 'text-white/90' : 'text-slate-600'}`}>
@@ -4123,8 +4149,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <h3 className="font-bold text-base sm:text-lg text-slate-800 flex items-center">
                                             {settingsModalMode === 'focused' && settingsTab === 'DECLARATION' ? (
                                                 <>
-                                                    <Calendar className="w-5 h-5 mr-2 text-amber-600" />
-                                                    申報週期與基準日設定
+                                                    <Calendar className="w-5 h-5 mr-2 text-slate-700" />
+                                                    檢修申報紀錄
                                                 </>
                                             ) : settingsModalMode === 'focused' && settingsTab === 'LIGHTS' ? (
                                                 <>
@@ -4194,7 +4220,19 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                             <div className="space-y-3.5">
                                                 <div className="flex items-center justify-center">
                                                     <div className="w-14 h-14 rounded-full border-2 border-slate-200 overflow-hidden shadow-sm relative group">
-                                                        <img src={selectedAvatar} alt="Avatar" className="w-full h-full object-cover" />
+                                                        <img
+                                                            src={selectedAvatar || CARTOON_AVATARS[0]}
+                                                            alt=""
+                                                            referrerPolicy="no-referrer"
+                                                            onError={(e) => {
+                                                                const img = e.currentTarget;
+                                                                const fallback = buildLocalFallbackAvatar(user.displayName || user.email);
+                                                                if (img.src !== fallback) {
+                                                                    img.src = fallback;
+                                                                }
+                                                            }}
+                                                            className="w-full h-full object-cover"
+                                                        />
                                                         {isUpdating && <div className="absolute inset-0 bg-black/50 flex items-center justify-center text-white text-[8px] text-center z-10 px-0.5">{t('uploading')}</div>}
 
                                                         {selectedAvatar && !selectedAvatar.includes('dicebear.com') && !isUpdating && (
@@ -4215,7 +4253,19 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 onClick={() => setSelectedAvatar(url)}
                                                                 className={`w-11 h-11 rounded-full overflow-hidden border-2 transition-all shrink-0 ${selectedAvatar === url ? 'border-red-600 ring-2 ring-red-100 scale-105' : 'border-slate-100 hover:border-red-400 opacity-85 hover:opacity-100'}`}
                                                             >
-                                                                <img src={url} alt={`Avatar ${idx}`} className="w-full h-full object-cover" />
+                                                                <img
+                                                                    src={url}
+                                                                    alt={`Avatar ${idx}`}
+                                                                    referrerPolicy="no-referrer"
+                                                                    onError={(e) => {
+                                                                        const img = e.currentTarget;
+                                                                        const fallback = `/avatars/avatar_${['jp', 'us', 'uk', 'de', 'br'][idx % 5]}.png`;
+                                                                        if (!img.src.endsWith(fallback)) {
+                                                                            img.src = fallback;
+                                                                        }
+                                                                    }}
+                                                                    className="w-full h-full object-cover"
+                                                                />
                                                             </button>
                                                         ))}
                                                     </div>
@@ -4606,317 +4656,312 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
 
 
-                                        {/* DECLARATION TAB（精簡一頁全覽排版 ＋ 歷次申報預設收合折疊） */}
+                                        {/* DECLARATION TAB（極簡重點視覺：歷次申報日期為主體，週期與基準日設定預設收折） */}
                                         {settingsTab === 'DECLARATION' && (
-                                            <div className="space-y-3 animate-in fade-in duration-300">
-                                                {/* 精簡橫幅說明 */}
-                                                <div className="bg-red-50 rounded-xl px-3 py-2 border border-red-100 flex items-center gap-2.5">
-                                                    <Calendar className="w-8 h-8 text-red-500 shrink-0 p-1.5 bg-white rounded-lg shadow-xs" />
+                                            <div className="space-y-3.5 animate-in fade-in duration-200">
+                                                {/* 1. 頂部重點摘要：下次法定申報截止日 & 倒數天數 */}
+                                                <div className="rounded-2xl bg-slate-50 border border-slate-200/90 px-4 py-3 flex items-center justify-between gap-3">
                                                     <div className="min-w-0">
-                                                        <p className="text-xs sm:text-[13px] font-bold text-red-900 leading-tight">{t('declarationTitle')}</p>
-                                                        <p className="text-[11px] text-red-700 leading-snug mt-0.5">
-                                                            {t('declarationDesc')}
-                                                        </p>
-                                                    </div>
-                                                </div>
-
-                                                {/* 申報週期 & 基準日（緊湊高度） */}
-                                                <div className="space-y-2.5">
-                                                    <div>
-                                                        <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-1.5">
-                                                            <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                                                            {t('declarationCycle')}
-                                                        </label>
-                                                        <div className="grid grid-cols-2 gap-2.5">
-                                                            <button
-                                                                onClick={() => {
-                                                                    const newSettings: DeclarationSettings = {
-                                                                        ...declarationSettings || { nextDate: '', lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                        cycle: '6_MONTHS',
-                                                                        lastModified: Date.now()
-                                                                    };
-                                                                    handleSaveSettings(newSettings);
-                                                                }}
-                                                                className={`py-2 px-3 rounded-xl border text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all ${declarationSettings?.cycle === '6_MONTHS'
-                                                                    ? 'bg-red-50 border-red-200 text-red-700 ring-2 ring-red-100'
-                                                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                                                    }`}
-                                                            >
-                                                                <span className="font-bold">{t('halfYear')}</span>
-                                                                {declarationSettings?.cycle === '6_MONTHS' && <Check className="w-3.5 h-3.5" />}
-                                                            </button>
-                                                            <button
-                                                                onClick={() => {
-                                                                    const newSettings: DeclarationSettings = {
-                                                                        ...declarationSettings || { nextDate: '', lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                        cycle: '1_YEAR',
-                                                                        lastModified: Date.now()
-                                                                    };
-                                                                    handleSaveSettings(newSettings);
-                                                                }}
-                                                                className={`py-2 px-3 rounded-xl border text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all ${declarationSettings?.cycle === '1_YEAR'
-                                                                    ? 'bg-red-50 border-red-200 text-red-700 ring-2 ring-red-100'
-                                                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                                                    }`}
-                                                            >
-                                                                <span className="font-bold">{t('oneYear')}</span>
-                                                                {declarationSettings?.cycle === '1_YEAR' && <Check className="w-3.5 h-3.5" />}
-                                                            </button>
-                                                        </div>
-                                                    </div>
-
-                                                    <div>
-                                                        <label className="text-xs font-bold text-slate-700 flex items-center gap-1.5 mb-1.5">
-                                                            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                                                            {t('declarationBaseDate')}
-                                                        </label>
-                                                        <div className="flex items-center gap-2">
-                                                            <input
-                                                                type="date"
-                                                                value={declarationSettings?.nextDate || ''}
-                                                                onChange={(e) => {
-                                                                    const newSettings: DeclarationSettings = {
-                                                                        ...declarationSettings || { lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                        nextDate: e.target.value,
-                                                                        lastModified: Date.now()
-                                                                    };
-                                                                    handleSaveSettings(newSettings);
-                                                                }}
-                                                                className="flex-1 py-2 px-3 text-sm bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-red-100 focus:border-red-400 transition-all outline-none font-medium text-slate-700 shadow-xs"
-                                                            />
-                                                            {declarationSettings?.nextDate && (
-                                                                <button
-                                                                    onClick={() => {
-                                                                        const newSettings: DeclarationSettings = {
-                                                                            ...declarationSettings || { lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                            nextDate: '',
-                                                                            lastModified: Date.now()
-                                                                        };
-                                                                        handleSaveSettings(newSettings);
-                                                                    }}
-                                                                    className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-red-500 rounded-xl transition-colors shrink-0"
-                                                                    title={t('clear')}
-                                                                >
-                                                                    <X className="w-4 h-4" />
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                        <p className="text-[11px] text-slate-400 mt-1 pl-0.5 leading-snug">
-                                                            {t('declarationAutoCalc')}
-                                                        </p>
-                                                    </div>
-                                                </div>
-
-                                                {/* 歷次申報真正日期紀錄（可折疊卡片，預設收起） */}
-                                                <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 overflow-hidden">
-                                                    <div
-                                                        onClick={() => setIsDeclRecordsExpanded(prev => !prev)}
-                                                        className="px-3 py-2.5 flex items-center justify-between gap-2 cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                                                    >
-                                                        <div className="flex items-center gap-2 min-w-0">
-                                                            <ChevronDown
-                                                                className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${
-                                                                    isDeclRecordsExpanded || isAddingRecord ? 'rotate-180' : ''
-                                                                }`}
-                                                            />
-                                                            <ClipboardList className="w-4 h-4 text-emerald-600 shrink-0" />
-                                                            <span className="text-xs sm:text-[13px] font-bold text-slate-800 truncate">
-                                                                歷次申報真正日期紀錄
+                                                        <div className="flex items-center gap-1.5 mb-0.5">
+                                                            <span className="text-[11px] font-bold text-slate-500">下次申報截止日</span>
+                                                            <span className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 text-[10px] font-bold">
+                                                                {declarationSettings?.cycle === '6_MONTHS' ? '每半年' : '每年'}
                                                             </span>
-                                                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-100/80 text-emerald-800 text-[10px] font-extrabold shrink-0">
+                                                        </div>
+                                                        <p className="text-lg sm:text-xl font-black text-slate-900 tracking-tight tabular-nums leading-snug">
+                                                            {declarationDeadline ? declarationDeadline.replace(/-/g, '/') : '尚未設定基準日'}
+                                                        </p>
+                                                    </div>
+                                                    {countdownDays !== null && (
+                                                        <div className="text-right shrink-0">
+                                                            <span className="text-[11px] font-bold text-slate-500 block mb-0.5">距離截止</span>
+                                                            <div className="flex items-baseline justify-end gap-1">
+                                                                <span className={`text-xl sm:text-2xl font-black tabular-nums leading-none ${countdownDays <= 30 ? 'text-amber-600' : 'text-slate-900'}`}>
+                                                                    {countdownDays}
+                                                                </span>
+                                                                <span className="text-xs font-bold text-slate-500">天</span>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+
+                                                {/* 2. 主視覺重點：歷次申報紀錄（預設直接展開，清楚呈現每次申報時間） */}
+                                                <div className="space-y-2.5">
+                                                    <div className="flex items-center justify-between px-0.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <h4 className="text-sm font-extrabold text-slate-800">歷次申報紀錄</h4>
+                                                            <span className="text-xs font-bold text-slate-400">
                                                                 {declarationSettings?.records?.length || 0} 筆
                                                             </span>
-                                                            {!(isDeclRecordsExpanded || isAddingRecord) && declarationSettings?.records?.[0]?.actualDate && (
-                                                                <span className="hidden sm:inline text-[11px] text-slate-500 font-medium truncate">
-                                                                    · 最近 {declarationSettings.records[0].actualDate.replace(/-/g, '/')}
-                                                                </span>
-                                                            )}
                                                         </div>
                                                         {!isAddingRecord && (
                                                             <button
                                                                 type="button"
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    handleOpenAddRecord();
-                                                                }}
-                                                                className="flex items-center gap-1 px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-[11px] font-bold transition-all shadow-xs shrink-0"
+                                                                onClick={() => handleOpenAddRecord()}
+                                                                className="flex items-center gap-1 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white rounded-lg text-xs font-bold transition-all shadow-xs"
                                                             >
-                                                                <Plus className="w-3 h-3" />
+                                                                <Plus className="w-3.5 h-3.5" />
                                                                 登記申報
                                                             </button>
                                                         )}
                                                     </div>
 
-                                                    {(isDeclRecordsExpanded || isAddingRecord) && (
-                                                        <div className="px-3 pb-3 pt-2 border-t border-slate-200/70 bg-white space-y-2.5 animate-in fade-in duration-150">
-                                                            {/* 登記 / 編輯表單 */}
-                                                            {isAddingRecord && (
-                                                                <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200/90 space-y-2.5">
-                                                                    <div className="flex items-center justify-between border-b border-emerald-200/70 pb-1.5">
-                                                                        <span className="text-xs font-black text-emerald-900 flex items-center gap-1.5">
-                                                                            <Calendar className="w-3.5 h-3.5 text-emerald-700" />
-                                                                            {editingRecordId ? '編輯申報紀錄' : '登記真正申報完成紀錄'}
-                                                                        </span>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => { setIsAddingRecord(false); setEditingRecordId(null); }}
-                                                                            className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
-                                                                        >
-                                                                            <X className="w-4 h-4" />
-                                                                        </button>
-                                                                    </div>
-                                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                                                                        <div>
-                                                                            <label className="font-bold text-slate-700 mb-1 block">申報期別 / 梯次 *</label>
-                                                                            <input
-                                                                                type="text"
-                                                                                placeholder="例如：2026年度 或 2026年 下半年"
-                                                                                value={recordForm.periodLabel}
-                                                                                onChange={(e) => setRecordForm({ ...recordForm, periodLabel: e.target.value })}
-                                                                                className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-emerald-200 outline-none"
-                                                                            />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="font-bold text-emerald-800 mb-1 block">真正申報完成日期 *</label>
-                                                                            <input
-                                                                                type="date"
-                                                                                value={recordForm.actualDate}
-                                                                                onChange={(e) => setRecordForm({ ...recordForm, actualDate: e.target.value })}
-                                                                                className="w-full p-2 bg-white border border-emerald-400 rounded-lg font-bold text-emerald-900 focus:ring-2 focus:ring-emerald-200 outline-none"
-                                                                                required
-                                                                            />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="font-bold text-slate-700 mb-1 block">法定預定截止日</label>
-                                                                            <input
-                                                                                type="date"
-                                                                                value={recordForm.targetDeadline}
-                                                                                onChange={(e) => setRecordForm({ ...recordForm, targetDeadline: e.target.value })}
-                                                                                className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-emerald-200 outline-none"
-                                                                            />
-                                                                        </div>
-                                                                        <div>
-                                                                            <label className="font-bold text-slate-700 mb-1 block">檢修專技機構 / 人員</label>
-                                                                            <input
-                                                                                type="text"
-                                                                                placeholder="例如：安消消防設備師事務所"
-                                                                                value={recordForm.inspectorAgency}
-                                                                                onChange={(e) => setRecordForm({ ...recordForm, inspectorAgency: e.target.value })}
-                                                                                className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-emerald-200 outline-none"
-                                                                            />
-                                                                        </div>
-                                                                        <div className="sm:col-span-2">
-                                                                            <label className="font-bold text-slate-700 mb-1 block">備註說明</label>
-                                                                            <input
-                                                                                type="text"
-                                                                                placeholder="選填備註事項..."
-                                                                                value={recordForm.notes}
-                                                                                onChange={(e) => setRecordForm({ ...recordForm, notes: e.target.value })}
-                                                                                className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-emerald-200 outline-none"
-                                                                            />
-                                                                        </div>
-                                                                    </div>
-                                                                    <div className="flex justify-end gap-2 pt-1.5 border-t border-emerald-200/50">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => { setIsAddingRecord(false); setEditingRecordId(null); }}
-                                                                            className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-50 transition-colors"
-                                                                        >
-                                                                            取消
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={handleSaveRecord}
-                                                                            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-lg text-xs font-bold transition-all shadow-xs"
-                                                                        >
-                                                                            確認儲存紀錄
-                                                                        </button>
-                                                                    </div>
+                                                    {/* 登記 / 編輯表單 */}
+                                                    {isAddingRecord && (
+                                                        <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2.5">
+                                                            <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                                                                <span className="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                                                                    <Calendar className="w-3.5 h-3.5 text-slate-600" />
+                                                                    {editingRecordId ? '編輯申報紀錄' : '新增申報完成紀錄'}
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => { setIsAddingRecord(false); setEditingRecordId(null); }}
+                                                                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg"
+                                                                >
+                                                                    <X className="w-4 h-4" />
+                                                                </button>
+                                                            </div>
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                                                                <div>
+                                                                    <label className="font-bold text-slate-700 mb-1 block">真正申報日期 *</label>
+                                                                    <input
+                                                                        type="date"
+                                                                        value={recordForm.actualDate}
+                                                                        onChange={(e) => setRecordForm({ ...recordForm, actualDate: e.target.value })}
+                                                                        className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold text-slate-900 focus:ring-2 focus:ring-slate-200 focus:border-slate-500 outline-none"
+                                                                        required
+                                                                    />
                                                                 </div>
-                                                            )}
+                                                                <div>
+                                                                    <label className="font-bold text-slate-700 mb-1 block">申報期別 / 年度 *</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="例如：2026年度 或 2026下半年"
+                                                                        value={recordForm.periodLabel}
+                                                                        onChange={(e) => setRecordForm({ ...recordForm, periodLabel: e.target.value })}
+                                                                        className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-slate-200 outline-none"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="font-bold text-slate-600 mb-1 block">法定預定截止日</label>
+                                                                    <input
+                                                                        type="date"
+                                                                        value={recordForm.targetDeadline}
+                                                                        onChange={(e) => setRecordForm({ ...recordForm, targetDeadline: e.target.value })}
+                                                                        className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-slate-200 outline-none"
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="font-bold text-slate-600 mb-1 block">檢修機構 / 人員</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="例如：九州消防"
+                                                                        value={recordForm.inspectorAgency}
+                                                                        onChange={(e) => setRecordForm({ ...recordForm, inspectorAgency: e.target.value })}
+                                                                        className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-slate-200 outline-none"
+                                                                    />
+                                                                </div>
+                                                                <div className="sm:col-span-2">
+                                                                    <label className="font-bold text-slate-600 mb-1 block">備註（選填）</label>
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="選填備註事項..."
+                                                                        value={recordForm.notes}
+                                                                        onChange={(e) => setRecordForm({ ...recordForm, notes: e.target.value })}
+                                                                        className="w-full p-2 bg-white border border-slate-200 rounded-lg font-medium focus:ring-2 focus:ring-slate-200 outline-none"
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex justify-end gap-2 pt-1.5 border-t border-slate-200/80">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => { setIsAddingRecord(false); setEditingRecordId(null); }}
+                                                                    className="px-3 py-1.5 bg-white border border-slate-200 text-slate-600 rounded-lg text-xs font-bold hover:bg-slate-50 transition-colors"
+                                                                >
+                                                                    取消
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={handleSaveRecord}
+                                                                    className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white rounded-lg text-xs font-bold transition-all"
+                                                                >
+                                                                    儲存紀錄
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    )}
 
-                                                            {/* 歷次紀錄列表 */}
-                                                            {declarationSettings?.records && declarationSettings.records.length > 0 ? (
-                                                                <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-0.5">
-                                                                    {declarationSettings.records.map((rec) => (
-                                                                        <div
-                                                                            key={rec.id}
-                                                                            className="p-2.5 bg-slate-50/70 hover:bg-slate-50 rounded-xl border border-slate-200 transition-all flex items-center justify-between gap-2 group"
-                                                                        >
-                                                                            <div className="space-y-1 min-w-0">
-                                                                                <div className="flex items-center gap-1.5 flex-wrap">
-                                                                                    <span className="font-black text-slate-800 text-xs px-2 py-0.5 bg-white border border-slate-200 rounded-md">
-                                                                                        {rec.periodLabel || '定期申報'}
-                                                                                    </span>
-                                                                                    <span className="inline-flex items-center gap-1 text-xs font-black text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200/70">
-                                                                                        <CheckCircle className="w-3 h-3 text-emerald-600" />
-                                                                                        真正申報日：{rec.actualDate ? rec.actualDate.replace(/-/g, '/') : '未填寫'}
-                                                                                    </span>
-                                                                                </div>
-                                                                                <div className="text-[11px] text-slate-500 flex items-center gap-3 flex-wrap">
-                                                                                    <span>預定截止：{rec.targetDeadline ? rec.targetDeadline.replace(/-/g, '/') : '未定'}</span>
-                                                                                    {rec.inspectorAgency && <span>機構：{rec.inspectorAgency}</span>}
-                                                                                </div>
-                                                                                {rec.notes && <p className="text-[11px] text-slate-400 italic">備註：{rec.notes}</p>}
-                                                                            </div>
-                                                                            <div className="flex items-center gap-0.5 shrink-0">
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => handleEditRecord(rec)}
-                                                                                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                                                                                    title="編輯此紀錄"
-                                                                                >
-                                                                                    <Edit2 className="w-3.5 h-3.5" />
-                                                                                </button>
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => handleDeleteRecord(rec.id)}
-                                                                                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                                                                    title="刪除"
-                                                                                >
-                                                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                                                </button>
-                                                                            </div>
+                                                    {/* 歷次紀錄清單 */}
+                                                    {declarationSettings?.records && declarationSettings.records.length > 0 ? (
+                                                        <div className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
+                                                            {declarationSettings.records.map((rec) => (
+                                                                <div
+                                                                    key={rec.id}
+                                                                    className="px-3.5 py-2.5 bg-white hover:bg-slate-50/70 rounded-xl border border-slate-200 transition-colors flex items-center justify-between gap-3"
+                                                                >
+                                                                    <div className="min-w-0 space-y-0.5">
+                                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                                            <span className="text-base font-black text-slate-900 tabular-nums tracking-tight">
+                                                                                {rec.actualDate ? rec.actualDate.replace(/-/g, '/') : '未填寫日期'}
+                                                                            </span>
+                                                                            <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                                                                                {rec.periodLabel || '定期申報'}
+                                                                            </span>
+                                                                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                                                                                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                                                                                已申報
+                                                                            </span>
                                                                         </div>
-                                                                    ))}
+                                                                        <div className="text-xs text-slate-500 flex items-center gap-x-2.5 gap-y-0.5 flex-wrap">
+                                                                            <span>法定截止：{rec.targetDeadline ? rec.targetDeadline.replace(/-/g, '/') : '未定'}</span>
+                                                                            {rec.inspectorAgency && <span>· 機構：{rec.inspectorAgency}</span>}
+                                                                            {rec.notes && <span>· 備註：{rec.notes}</span>}
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="flex items-center gap-0.5 shrink-0">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleEditRecord(rec)}
+                                                                            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
+                                                                            title="編輯此紀錄"
+                                                                        >
+                                                                            <Edit2 className="w-3.5 h-3.5" />
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleDeleteRecord(rec.id)}
+                                                                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                                            title="刪除"
+                                                                        >
+                                                                            <Trash2 className="w-3.5 h-3.5" />
+                                                                        </button>
+                                                                    </div>
                                                                 </div>
-                                                            ) : (
-                                                                <p className="text-xs text-slate-500 text-center py-2 font-medium">
-                                                                    目前尚未登錄歷史真正申報紀錄。
-                                                                </p>
-                                                            )}
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="py-6 px-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-400 font-medium">
+                                                            尚無申報紀錄，點擊右上角「登記申報」即可新增每次申報時間。
                                                         </div>
                                                     )}
                                                 </div>
 
-                                                {/* 法規提醒（一頁完整呈現不被切邊） */}
-                                                <div className="p-3 bg-amber-50 rounded-xl border-2 border-amber-400 border-l-[6px] border-l-amber-500 shadow-xs space-y-2">
-                                                    <div className="flex items-center justify-between gap-2">
-                                                        <h5 className="font-black text-slate-900 text-xs sm:text-sm flex items-center gap-1.5">
-                                                            <span className="w-5 h-5 rounded-md bg-amber-500 text-white flex items-center justify-center shrink-0">
-                                                                <AlertTriangle className="w-3 h-3 stroke-[2.5px]" />
-                                                            </span>
-                                                            {t('regulationReminder')}
-                                                        </h5>
-                                                        <span className="text-[10px] font-extrabold text-amber-950 bg-amber-200/90 border border-amber-400/80 px-2 py-0.5 rounded shrink-0">
-                                                            消防法第 9 條
+                                                {/* 3. 低頻設定區：週期與基準日設定（預設收折，不搶主視覺） */}
+                                                <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 overflow-hidden">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setIsDeclConfigExpanded(prev => !prev)}
+                                                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
+                                                    >
+                                                        <span className="flex items-center gap-2 text-xs font-bold text-slate-600">
+                                                            <Settings className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                                            申報週期與基準日設定
                                                         </span>
-                                                    </div>
-                                                    <ul className="text-xs text-slate-900 space-y-1 font-bold pl-0.5">
-                                                        <li className="flex items-start gap-2">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-red-600 mt-1.5 shrink-0" />
-                                                            <span>{t('regulationItem1')}</span>
-                                                        </li>
-                                                        <li className="flex items-start gap-2">
-                                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-600 mt-1.5 shrink-0" />
-                                                            <span>{t('regulationItem2')}</span>
-                                                        </li>
-                                                    </ul>
-                                                    <div className="px-2.5 py-1.5 rounded-lg bg-amber-200/75 border border-amber-400/70 text-xs font-extrabold text-slate-950 flex items-center gap-1.5">
-                                                        <Info className="w-3.5 h-3.5 text-amber-900 shrink-0" />
-                                                        <span>{t('regulationNote')}</span>
-                                                    </div>
+                                                        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                                                            <span>
+                                                                {declarationSettings?.cycle === '6_MONTHS' ? '每半年' : '每年'}
+                                                                {declarationSettings?.nextDate ? ` · 基準 ${declarationSettings.nextDate.replace(/-/g, '/')}` : ' · 未設定'}
+                                                            </span>
+                                                            <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${isDeclConfigExpanded ? 'rotate-180' : ''}`} />
+                                                        </span>
+                                                    </button>
+
+                                                    {isDeclConfigExpanded && (
+                                                        <div className="p-3.5 border-t border-slate-200/80 bg-white space-y-3 animate-in fade-in duration-150">
+                                                            <div>
+                                                                <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                                                                    {t('declarationCycle')}
+                                                                </label>
+                                                                <div className="grid grid-cols-2 gap-2">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const newSettings: DeclarationSettings = {
+                                                                                ...declarationSettings || { nextDate: '', lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
+                                                                                cycle: '6_MONTHS',
+                                                                                lastModified: Date.now()
+                                                                            };
+                                                                            handleSaveSettings(newSettings);
+                                                                        }}
+                                                                        className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${declarationSettings?.cycle === '6_MONTHS'
+                                                                            ? 'bg-slate-900 border-slate-900 text-white'
+                                                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                                            }`}
+                                                                    >
+                                                                        <span>{t('halfYear')}</span>
+                                                                        {declarationSettings?.cycle === '6_MONTHS' && <Check className="w-3.5 h-3.5" />}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const newSettings: DeclarationSettings = {
+                                                                                ...declarationSettings || { nextDate: '', lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
+                                                                                cycle: '1_YEAR',
+                                                                                lastModified: Date.now()
+                                                                            };
+                                                                            handleSaveSettings(newSettings);
+                                                                        }}
+                                                                        className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${declarationSettings?.cycle === '1_YEAR'
+                                                                            ? 'bg-slate-900 border-slate-900 text-white'
+                                                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                                            }`}
+                                                                    >
+                                                                        <span>{t('oneYear')}</span>
+                                                                        {declarationSettings?.cycle === '1_YEAR' && <Check className="w-3.5 h-3.5" />}
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+
+                                                            <div>
+                                                                <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                                                                    {t('declarationBaseDate')}
+                                                                </label>
+                                                                <div className="flex items-center gap-2">
+                                                                    <input
+                                                                        type="date"
+                                                                        value={declarationSettings?.nextDate || ''}
+                                                                        onChange={(e) => {
+                                                                            const newSettings: DeclarationSettings = {
+                                                                                ...declarationSettings || { lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
+                                                                                nextDate: e.target.value,
+                                                                                lastModified: Date.now()
+                                                                            };
+                                                                            handleSaveSettings(newSettings);
+                                                                        }}
+                                                                        className="flex-1 py-1.5 px-3 text-xs sm:text-sm bg-white border border-slate-200 rounded-lg focus:ring-2 focus:ring-slate-200 focus:border-slate-400 transition-all outline-none font-semibold text-slate-700"
+                                                                    />
+                                                                    {declarationSettings?.nextDate && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => {
+                                                                                const newSettings: DeclarationSettings = {
+                                                                                    ...declarationSettings || { lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
+                                                                                    nextDate: '',
+                                                                                    lastModified: Date.now()
+                                                                                };
+                                                                                handleSaveSettings(newSettings);
+                                                                            }}
+                                                                            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-red-500 rounded-lg transition-colors shrink-0"
+                                                                            title={t('clear')}
+                                                                        >
+                                                                            <X className="w-3.5 h-3.5" />
+                                                                        </button>
+                                                                    )}
+                                                                </div>
+                                                                <p className="text-[11px] text-slate-400 mt-1 leading-snug">
+                                                                    {t('declarationAutoCalc')}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
+
+                                                {/* 4. 極簡法規備註（去色塊化，不干擾閱讀重點） */}
+                                                <p className="text-[11px] text-slate-400 leading-relaxed px-1 flex items-start gap-1.5">
+                                                    <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                                                    <span>消防法第 9 條：甲類場所每半年申報一次；甲類以外場所每年申報一次，請於期限前完成檢修申報。</span>
+                                                </p>
                                             </div>
                                         )}
 

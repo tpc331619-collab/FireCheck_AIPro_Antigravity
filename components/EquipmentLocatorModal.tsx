@@ -10,7 +10,8 @@ import {
     AlertCircle,
     Building2,
     Eye,
-    Loader2
+    Loader2,
+    List
 } from 'lucide-react';
 import { EquipmentDefinition, EquipmentMap, EquipmentMarker, UserProfile } from '../types';
 import { StorageService } from '../services/storageService';
@@ -75,6 +76,18 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
             window.clearTimeout(t);
         };
     }, [isOpen, user.uid, user.currentOrganizationId]);
+
+    // 清空目前定位狀態並回到完整設備選擇清單
+    const resetToEquipmentList = () => {
+        setQuery('');
+        setLocatedEquipment(null);
+        setMatches([]);
+        setActiveMatchIdx(0);
+        setErrorMsg(null);
+        setZoom(1);
+        setPosition({ x: 0, y: 0 });
+        window.setTimeout(() => inputRef.current?.focus(), 40);
+    };
 
     // 關閉時清空查詢狀態（下次開更乾淨）
     const handleClose = () => {
@@ -274,44 +287,60 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
                                 type="text"
                                 value={query}
                                 onChange={(e) => {
-                                    setQuery(e.target.value.toUpperCase());
+                                    const nextVal = e.target.value.toUpperCase();
+                                    setQuery(nextVal);
                                     setErrorMsg(null);
+                                    // 若已在平面圖檢視中改字或刪空文字，自動退回即時篩選清單方便挑選其他設備
+                                    if (matches.length > 0) {
+                                        setMatches([]);
+                                        setLocatedEquipment(null);
+                                        setActiveMatchIdx(0);
+                                    }
                                 }}
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') handleSearch();
                                 }}
-                                placeholder="輸入條碼編號，例如：DN42、DEMO01..."
+                                placeholder="輸入條碼編號或關鍵字篩選，例如：DN42..."
                                 style={{ textTransform: 'uppercase' }}
                                 className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-white text-slate-900 placeholder-slate-400 text-sm font-bold font-mono focus:outline-none focus:ring-2 focus:ring-cyan-400 shadow-inner uppercase"
                             />
-                            {query && (
+                            {(query || activeMatch) && (
                                 <button
                                     type="button"
+                                    title="清除並返回設備清單"
                                     onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() => {
-                                        setQuery('');
-                                        inputRef.current?.focus();
-                                    }}
-                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                                    onClick={resetToEquipmentList}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                                 >
-                                    <X className="w-3.5 h-3.5" />
+                                    <X className="w-4 h-4" />
                                 </button>
                             )}
                         </div>
 
-                        <button
-                            type="button"
-                            disabled={isLoadingMaps}
-                            onClick={() => handleSearch()}
-                            className="px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-slate-950 font-black text-sm shadow-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                            {isLoadingMaps ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                                <Crosshair className="w-4 h-4" />
-                            )}
-                            <span>查詢定位</span>
-                        </button>
+                        {activeMatch ? (
+                            <button
+                                type="button"
+                                onClick={resetToEquipmentList}
+                                className="px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-slate-950 font-black text-sm shadow-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer"
+                            >
+                                <List className="w-4 h-4" />
+                                <span>返回清單</span>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                disabled={isLoadingMaps || !query.trim()}
+                                onClick={() => handleSearch()}
+                                className="px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 active:scale-95 text-slate-950 font-black text-sm shadow-md transition-all flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                                {isLoadingMaps ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                    <Crosshair className="w-4 h-4" />
+                                )}
+                                <span>查詢定位</span>
+                            </button>
+                        )}
                     </div>
                 </div>
 

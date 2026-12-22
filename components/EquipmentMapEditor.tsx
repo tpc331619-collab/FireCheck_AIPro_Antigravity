@@ -81,6 +81,14 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     // Legend Modal State
     const [isLegendModalOpen, setIsLegendModalOpen] = useState(false);
 
+    // 點擊燈號後放大檢視設備照片 Lightbox 狀態
+    const [previewPhoto, setPreviewPhoto] = useState<{
+        url: string;
+        code: string;
+        name?: string;
+        location?: string;
+    } | null>(null);
+
     const { data: lightSettings } = useLightSettings(user);
     const { data: abnormalRecords = [] } = useAbnormalRecords(user);
 
@@ -531,7 +539,31 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                 setPendingMarker({ x: coords.x, y: coords.y });
                 setPendingEquipmentId('');
             } else {
-                setSelectedMarkerId(null);
+                // SELECT 模式下，若點擊在燈號圓點鄰近熱區（觸控 26px / 滑鼠 14px）自動吸附選取最近的點位
+                const container = imageContainerRef.current;
+                const snapRadiusPx = e.pointerType === 'touch' ? 26 : 14;
+                let nearestId: string | null = null;
+                if (container && markers.length > 0) {
+                    const rect = container.getBoundingClientRect();
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const rad = (rotationRef.current * Math.PI) / 180;
+                    const boxW = container.offsetWidth;
+                    const boxH = container.offsetHeight;
+                    let bestDist = snapRadiusPx;
+                    for (const mk of markers) {
+                        const lx = (mk.x / 100 - 0.5) * boxW;
+                        const ly = (mk.y / 100 - 0.5) * boxH;
+                        const sx = cx + lx * Math.cos(rad) - ly * Math.sin(rad);
+                        const sy = cy + lx * Math.sin(rad) + ly * Math.cos(rad);
+                        const d = Math.hypot(e.clientX - sx, e.clientY - sy);
+                        if (d <= bestDist) {
+                            bestDist = d;
+                            nearestId = mk.id;
+                        }
+                    }
+                }
+                setSelectedMarkerId(nearestId);
             }
         }
     };
@@ -629,10 +661,18 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const equipmentByBarcode = useMemo(() => {
         const map = new Map<string, EquipmentDefinition>();
         allEquipment.forEach(e => {
-            if (e.barcode) map.set(e.barcode, e);
+            if (e.barcode) {
+                map.set(e.barcode, e);
+                map.set(e.barcode.trim().toUpperCase(), e);
+            }
         });
         return map;
     }, [allEquipment]);
+
+    const getLinkedEquipment = (marker: EquipmentMarker): EquipmentDefinition | undefined => {
+        if (!marker.equipmentId) return undefined;
+        return equipmentByBarcode.get(marker.equipmentId) || equipmentByBarcode.get(marker.equipmentId.trim().toUpperCase());
+    };
 
     const abnormalEquipmentIds = useMemo(() => {
         const abnormal = new Set<string>();
@@ -1679,7 +1719,11 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                                 >
                                                                     <div className={wrapperProps.className} style={wrapperProps.style}>
                                                                         <span
+                                                                            data-marker-item={toolMode === 'SELECT' ? true : undefined}
+                                                                            onClick={toolMode === 'SELECT' ? (e) => handleMarkerClick(e, m.marker.id) : undefined}
                                                                             className={`px-1 py-[1px] rounded-[3px] bg-white/95 font-bold leading-tight tracking-tight whitespace-nowrap select-none shadow-[0_1px_2px_rgba(15,23,42,0.14)] border ${
+                                                                                toolMode === 'SELECT' ? 'pointer-events-auto cursor-pointer' : ''
+                                                                            } ${
                                                                                 m.isActive
                                                                                     ? 'border-blue-500 text-blue-950'
                                                                                     : 'border-slate-300/90 text-slate-900'
@@ -1747,6 +1791,11 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                     const isSelected = selectedMarkerId === marker.id;
                                                     const colorClass = getMarkerColor(marker);
                                                     const rowConflict = findMapMarkerConflict(marker.equipmentId, marker.id);
+                                                    const linkedEquip = isSelected ? getLinkedEquipment(marker) : undefined;
+                                                    const linkedPhotoUrl = linkedEquip?.photoUrl || (linkedEquip as any)?.photoURL || '';
+                                                    const linkedLocation = linkedEquip
+                                                        ? [linkedEquip.siteName, linkedEquip.buildingName].filter(Boolean).join(' / ')
+                                                        : '';
 
                                                     return (
                                                         <div
@@ -1761,7 +1810,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                                         : 'border-slate-100 hover:border-blue-200 hover:shadow-sm'
                                                             }`}
                                                         >
-                                                            <div className="flex items-center gap-3">
+                                                            <div className="flex items-center gap-2.5">
                                                                 <div
                                                                     className={`w-6 h-6 sm:w-8 sm:h-8 shrink-0 rounded-full flex items-center justify-center font-bold text-xs sm:text-sm transition-colors shadow-sm text-white ${isMarkerAbnormal(marker)
                                                                         ? 'bg-orange-500'
@@ -1784,6 +1833,12 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                                                 : `border-transparent focus:border-blue-500 ${isSelected ? 'text-slate-800' : 'text-slate-600'}`
                                                                         }`}
                                                                     />
+                                                                    {isSelected && !rowConflict && linkedEquip?.name && (
+                                                                        <p className="text-[11px] font-medium text-slate-500 truncate mt-0.5">
+                                                                            {linkedEquip.name}
+                                                                            {linkedEquip.buildingName ? ` · ${linkedEquip.buildingName}` : ''}
+                                                                        </p>
+                                                                    )}
                                                                     {rowConflict && (
                                                                         <p className="text-[11px] font-bold text-red-600 mt-1 flex items-center gap-1">
                                                                             <AlertTriangle className="w-3 h-3 shrink-0" />
@@ -1795,6 +1850,34 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                                         </p>
                                                                     )}
                                                                 </div>
+
+                                                                {/* 點擊選取燈號時，在編號右側帶出小設備照片縮圖，點擊可放大檢視 */}
+                                                                {isSelected && linkedPhotoUrl && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={(e) => {
+                                                                            e.stopPropagation();
+                                                                            setPreviewPhoto({
+                                                                                url: linkedPhotoUrl,
+                                                                                code: marker.equipmentId || `#${idx + 1}`,
+                                                                                name: linkedEquip?.name,
+                                                                                location: linkedLocation,
+                                                                            });
+                                                                        }}
+                                                                        title="點擊放大檢視設備照片"
+                                                                        className="w-10 h-10 rounded-lg border border-blue-200 bg-slate-100 overflow-hidden relative shrink-0 shadow-xs hover:ring-2 hover:ring-blue-400 active:scale-95 transition-all cursor-zoom-in group/thumb"
+                                                                    >
+                                                                        <img
+                                                                            src={linkedPhotoUrl}
+                                                                            alt={linkedEquip?.name || marker.equipmentId}
+                                                                            loading="lazy"
+                                                                            className="w-full h-full object-cover"
+                                                                        />
+                                                                        <span className="absolute bottom-0 right-0 bg-slate-900/70 text-white p-0.5 rounded-tl-md pointer-events-none group-hover/thumb:bg-blue-600 transition-colors">
+                                                                            <ZoomIn className="w-2.5 h-2.5" />
+                                                                        </span>
+                                                                    </button>
+                                                                )}
 
                                                                 <div className="flex items-center">
                                                                     <button
@@ -2040,6 +2123,52 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                         </div>
                     </div>
                 )}
+                {/* 點擊設備小縮圖後的放大檢視視窗 */}
+                {previewPhoto && (
+                    <div
+                        className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+                        onClick={() => setPreviewPhoto(null)}
+                    >
+                        <div
+                            className="relative bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden animate-in zoom-in-95 duration-150"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-xs font-black font-mono shrink-0">
+                                        {previewPhoto.code}
+                                    </span>
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-extrabold text-slate-900 truncate">
+                                            {previewPhoto.name || '現場設備照片'}
+                                        </p>
+                                        {previewPhoto.location && (
+                                            <p className="text-[11px] font-medium text-slate-500 truncate">
+                                                {previewPhoto.location}
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setPreviewPhoto(null)}
+                                    className="p-1.5 rounded-full hover:bg-slate-200 text-slate-500 hover:text-slate-800 transition-colors shrink-0"
+                                    title="關閉"
+                                >
+                                    <X className="w-5 h-5" />
+                                </button>
+                            </div>
+                            <div className="p-3 sm:p-4 bg-slate-900 flex items-center justify-center">
+                                <img
+                                    src={previewPhoto.url}
+                                    alt={previewPhoto.name || previewPhoto.code}
+                                    className="max-h-[74vh] w-auto max-w-full object-contain rounded-xl"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 <CustomAlertModal
                     isOpen={duplicateMarkerAlert.isOpen}
                     type="alert"

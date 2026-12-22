@@ -54,7 +54,7 @@ function writeCache(key: string, data: unknown) {
 // 1. Equipment Hook
 export function useEquipment(user: UserProfile, orgIdOverride?: string | null, options?: { enabled?: boolean }) {
     const orgId = orgIdOverride !== undefined ? orgIdOverride : user.currentOrganizationId;
-    const cacheKey = `rq_eq_${user.uid}_${orgId || 'PERSONAL'}`;
+    const cacheKey = `rq_eq_v2_${user.uid}_${orgId || 'PERSONAL'}`;
     return useQuery({
         queryKey: EQUIPMENT_KEYS.all(user.uid, orgId),
         queryFn: async () => {
@@ -94,7 +94,7 @@ function getOrCreateInitialSub<T>(key: string): { promise: Promise<T>; resolve: 
 export function useAbnormalRecords(user: UserProfile) {
     const queryClient = useQueryClient();
     const queryKey = ABNORMAL_KEYS.all(user.uid, user.currentOrganizationId);
-    const cacheKey = `rq_ab_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}`;
+    const cacheKey = `rq_ab_v2_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}`;
 
     // Initial cache hydration + manual refetch support (initial cloud load comes from onSnapshot below without double-fetch)
     const queryResult = useQuery({

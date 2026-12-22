@@ -138,6 +138,44 @@ async function hydrateReportsItemsCached(
   );
 }
 
+// 將舊版 Demo SVG 示意圖網址在讀取端即時映射為真實消防設備與缺失照片（訪客模式、快取與離線皆 0ms 生效）
+function resolveDemoEquipmentPhotoByName(name?: string): string {
+  const clean = (name || '').trim();
+  if (clean.includes('二氧化碳')) return '/demo-photos/co2_extinguisher.jpg';
+  if (clean.includes('消防栓')) return '/demo-photos/fire_hydrant.jpg';
+  if (clean.includes('緊急照明') || clean.includes('照明燈')) return '/demo-photos/emergency_light.jpg';
+  if (clean.includes('出口') || clean.includes('標示燈')) return '/demo-photos/exit_sign.jpg';
+  if (clean.includes('火警') || clean.includes('警報')) return '/demo-photos/fire_alarm.jpg';
+  return '/demo-photos/dry_powder.jpg';
+}
+
+function normalizeDemoEquipmentPhoto(eq: EquipmentDefinition): EquipmentDefinition {
+  if (eq?.photoUrl && eq.photoUrl.startsWith('data:image/svg+xml')) {
+    return { ...eq, photoUrl: resolveDemoEquipmentPhotoByName(eq.name) };
+  }
+  return eq;
+}
+
+function normalizeDemoAbnormalPhoto(rec: AbnormalRecord): AbnormalRecord {
+  const abUrl = rec?.abnormalPhotoUrl || '';
+  const fxUrl = rec?.fixedPhotoUrl || '';
+  if (!abUrl.startsWith('data:image/svg+xml') && !fxUrl.startsWith('data:image/svg+xml')) {
+    return rec;
+  }
+  const next = { ...rec };
+  if (abUrl.startsWith('data:image/svg+xml')) {
+    const reason = String(rec.abnormalReason || '');
+    if (reason.includes('壓力')) next.abnormalPhotoUrl = '/demo-photos/defect_low_pressure.jpg';
+    else if (reason.includes('軟管') || reason.includes('龜裂')) next.abnormalPhotoUrl = '/demo-photos/defect_cracked_hose.jpg';
+    else if (reason.includes('插梢') || reason.includes('封條')) next.abnormalPhotoUrl = '/demo-photos/defect_missing_pin.jpg';
+    else next.abnormalPhotoUrl = resolveDemoEquipmentPhotoByName(rec.equipmentName);
+  }
+  if (fxUrl.startsWith('data:image/svg+xml')) {
+    next.fixedPhotoUrl = resolveDemoEquipmentPhotoByName(rec.equipmentName);
+  }
+  return next;
+}
+
 export const StorageService = {
   isGuest: false,
   _pendingCount: 0,
@@ -953,7 +991,7 @@ export const StorageService = {
       const dataStr = localStorage.getItem(EQUIP_STORAGE_KEY);
       if (!dataStr) return [];
       const defs: EquipmentDefinition[] = JSON.parse(dataStr);
-      return defs.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      return defs.map(normalizeDemoEquipmentPhoto).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     } else {
       try {
         let q;
@@ -969,10 +1007,10 @@ export const StorageService = {
           const data = snapshotDoc.data();
           // 剔除資料內部的 id，強制使用 document key
           const { id: _, ...cleanData } = data as any;
-          return {
+          return normalizeDemoEquipmentPhoto({
             ...cleanData,
             id: snapshotDoc.id
-          } as EquipmentDefinition;
+          } as EquipmentDefinition);
         });
 
         // Client-side filtering
@@ -1025,7 +1063,8 @@ export const StorageService = {
       const dataStr = localStorage.getItem(EQUIP_STORAGE_KEY);
       if (!dataStr) return null;
       const defs: EquipmentDefinition[] = JSON.parse(dataStr);
-      return defs.find(d => d.id === equipmentId) || null;
+      const found = defs.find(d => d.id === equipmentId) || null;
+      return found ? normalizeDemoEquipmentPhoto(found) : null;
     } else {
       try {
         const docRef = doc(db, DB_COLLECTION, equipmentId);
@@ -1033,10 +1072,10 @@ export const StorageService = {
         if (snapshot.exists()) {
           const data = snapshot.data();
           const { id: _, ...cleanData } = data as any;
-          return {
+          return normalizeDemoEquipmentPhoto({
             ...cleanData,
             id: snapshot.id
-          } as EquipmentDefinition;
+          } as EquipmentDefinition);
         }
         return null;
       } catch (e) {
@@ -2027,7 +2066,7 @@ export const StorageService = {
         }
 
         unsubscribe = onSnapshot(q, (snapshot) => {
-          let records = snapshot.docs.map(d => ({ ...(d.data() as any), id: d.id } as AbnormalRecord));
+          let records = snapshot.docs.map(d => normalizeDemoAbnormalPhoto({ ...(d.data() as any), id: d.id } as AbnormalRecord));
 
           const isGuestPublicAccess = !organizationId && this.isGuest && targetUserId !== userId;
           const shouldBypassFilter = isGuestPublicAccess || fetchedPublicData;
@@ -2095,7 +2134,7 @@ export const StorageService = {
         }
 
         const snapshot = await getDocs(q);
-        let records = snapshot.docs.map(d => ({ ...(d.data() as any), id: d.id } as AbnormalRecord));
+        let records = snapshot.docs.map(d => normalizeDemoAbnormalPhoto({ ...(d.data() as any), id: d.id } as AbnormalRecord));
 
         const isGuestPublicAccess = !organizationId && this.isGuest && targetUserId !== userId;
 
