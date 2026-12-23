@@ -721,6 +721,12 @@ export async function resetDemoSandbox(
 
     await Promise.all(reportBatchCommits);
 
+    try {
+        localStorage.setItem(`fsippro_demo_real_photos_v306_${targetOrgId}`, '1');
+    } catch {
+        // ignore storage restrictions
+    }
+
     return {
         orgId: targetOrgId,
         orgName: DEMO_ORG_NAME,
@@ -795,15 +801,35 @@ export async function cleanupAllDeviceDemoSandboxes(): Promise<{ deletedDocs: nu
         }
     }
 
+    try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('fsippro_demo_real_photos_v306_')) {
+                localStorage.removeItem(k);
+            }
+        }
+    } catch {
+        // ignore
+    }
+
     StorageService.clearCaches();
     return { deletedDocs: totalDeleted };
 }
 
 /**
  * 若既有 Demo 沙盒仍留有舊版 SVG 示意圖框，自動無痛升級為對應類別之真實設備與缺失照片（不清除評審既有測試紀錄）
+ * 升級確認過一次即寫入本機旗標，避免每次開首頁重複掃描兩個 Firestore 集合
  */
 export async function upgradeLegacyDemoPhotosIfNeeded(targetOrgId: string): Promise<boolean> {
     if (!db || !isDemoSandboxOrg(targetOrgId)) return false;
+    const upgradeFlagKey = `fsippro_demo_real_photos_v306_${targetOrgId}`;
+    try {
+        if (typeof window !== 'undefined' && localStorage.getItem(upgradeFlagKey) === '1') {
+            return false;
+        }
+    } catch {
+        // ignore
+    }
     try {
         const [eqSnap, abSnap] = await Promise.all([
             getDocs(query(collection(db, 'equipments'), where('organizationId', '==', targetOrgId))),
@@ -848,7 +874,15 @@ export async function upgradeLegacyDemoPhotosIfNeeded(targetOrgId: string): Prom
         if (updatedCount > 0) {
             await batch.commit();
             StorageService.clearCaches();
+            try {
+                localStorage.setItem(upgradeFlagKey, '1');
+            } catch {}
             return true;
+        }
+        if (!eqSnap.empty) {
+            try {
+                localStorage.setItem(upgradeFlagKey, '1');
+            } catch {}
         }
         return false;
     } catch (e) {

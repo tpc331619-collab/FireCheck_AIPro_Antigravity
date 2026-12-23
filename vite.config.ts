@@ -58,7 +58,8 @@ export default defineConfig(({ command }) => ({
           firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
           ui: ['lucide-react', '@tanstack/react-query'],
           excel: ['xlsx'],
-          qrcode: ['html5-qrcode', 'qrcode']
+          scanner: ['html5-qrcode'],
+          qrcode: ['qrcode']
         }
       }
     }

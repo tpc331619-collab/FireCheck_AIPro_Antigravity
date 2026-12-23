@@ -609,7 +609,64 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
         return null;
     };
 
-    const pendingMarkerConflict = findMapMarkerConflict(pendingEquipmentId);
+    const pendingMarkerConflict = useMemo(
+        () => findMapMarkerConflict(pendingEquipmentId),
+        [pendingEquipmentId, markers, maps, currentMap?.id, mapName]
+    );
+
+    // 預先一次性建立整張地圖與跨地圖重複編號索引（O(N+M)），避免拖曳平移地圖 (setPosition) 時每幀對側邊欄每一列重複執行雙層迴圈
+    const markerConflictByRowId = useMemo(() => {
+        const result = new Map<string, { code: string; mapName: string; isSameMap: boolean; markerIndex?: number }>();
+        const crossMapOwner = new Map<string, string>();
+        for (const otherMap of maps) {
+            if (currentMap?.id && otherMap.id === currentMap.id) continue;
+            for (const mk of otherMap.markers || []) {
+                const c = (mk.equipmentId || '').trim().toUpperCase();
+                if (c && !crossMapOwner.has(c)) {
+                    crossMapOwner.set(c, otherMap.name || '其他地圖');
+                }
+            }
+        }
+
+        const firstSeenInThisMap = new Map<string, { id: string; index: number }>();
+        const currentLabel = mapName || currentMap?.name || '目前這張地圖';
+
+        markers.forEach((mk, idx) => {
+            const clean = (mk.equipmentId || '').trim().toUpperCase();
+            if (!clean) return;
+
+            const prev = firstSeenInThisMap.get(clean);
+            if (prev) {
+                result.set(mk.id, {
+                    code: clean,
+                    mapName: currentLabel,
+                    isSameMap: true,
+                    markerIndex: prev.index,
+                });
+                if (!result.has(prev.id)) {
+                    result.set(prev.id, {
+                        code: clean,
+                        mapName: currentLabel,
+                        isSameMap: true,
+                        markerIndex: idx + 1,
+                    });
+                }
+                return;
+            }
+            firstSeenInThisMap.set(clean, { id: mk.id, index: idx + 1 });
+
+            const otherMapName = crossMapOwner.get(clean);
+            if (otherMapName) {
+                result.set(mk.id, {
+                    code: clean,
+                    mapName: otherMapName,
+                    isSameMap: false,
+                });
+            }
+        });
+
+        return result;
+    }, [markers, maps, currentMap?.id, currentMap?.name, mapName]);
 
     const confirmAddMarker = () => {
         if (!pendingMarker) return;
@@ -1209,6 +1266,202 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
     const zoomOut = () => setZoom(z => Math.max(Number((z - 0.2).toFixed(2)), 0.5));
     const zoomReset = () => { setZoom(1); setPosition({ x: 0, y: 0 }); setRotation(currentMap?.rotation || 0); };
 
+    const renderedEditorW = (baseMapSize?.w || 360) * zoom;
+    const renderedEditorH = (baseMapSize?.h || 260) * zoom;
+    const layoutEditorW = Math.max(240, Math.round(renderedEditorW / 16) * 16);
+    const layoutEditorH = Math.max(180, Math.round(renderedEditorH / 16) * 16);
+    const isMobileEditor = viewportSize.w > 0 && viewportSize.w < 640;
+
+    // 將圖面燈號與 8 方位防重疊標籤獨立 Memo 化（與 position 平移座標完全解耦），讓拖曳平移地圖達到 0 重算 60fps
+    const renderedEditorMarkers = useMemo(() => {
+        const autoExpand = isMobileEditor ? zoom >= 2.2 : zoom >= 1.5;
+
+        const classToHex: Record<string, string> = {
+            'bg-red-500': '#ef4444',
+            'bg-yellow-400': '#facc15',
+            'bg-emerald-500': '#10b981',
+            'bg-orange-500': '#f97316',
+            'bg-slate-400': '#64748b',
+        };
+
+        const editorList = markers.map((marker, idx) => {
+            const currentSize = marker.size || markerSize;
+            const sizeKey = typeof currentSize === 'string' ? currentSize : 'medium';
+            const isActive = selectedMarkerId === marker.id || draggingMarkerId === marker.id;
+            const showCodeLabel =
+                markerLabelMode === 'on' ||
+                (markerLabelMode === 'auto' && (autoExpand || isActive));
+
+            const customBg = getMarkerStyle(marker).backgroundColor as string | undefined;
+            const bg = customBg || classToHex[getMarkerColor(marker)] || '#64748b';
+
+            const dotSizeClass =
+                sizeKey === 'tiny'
+                    ? 'w-2 h-2'
+                    : sizeKey === 'small'
+                        ? 'w-2.5 h-2.5'
+                        : sizeKey === 'large'
+                            ? 'w-3.5 h-3.5'
+                            : sizeKey === 'huge'
+                                ? 'w-4 h-4'
+                                : layoutEditorW < 620
+                                    ? 'w-2.5 h-2.5'
+                                    : 'w-2.5 h-2.5 sm:w-3 sm:h-3';
+
+            const dotRadiusPx =
+                sizeKey === 'tiny'
+                    ? 4
+                    : sizeKey === 'small'
+                        ? 5
+                        : sizeKey === 'large'
+                            ? 7
+                            : sizeKey === 'huge'
+                                ? 8
+                                : layoutEditorW < 620 || isMobileEditor
+                                    ? 5
+                                    : 6;
+
+            const labelFontSizePx =
+                sizeKey === 'tiny'
+                    ? 8
+                    : sizeKey === 'small'
+                        ? 9
+                        : sizeKey === 'large'
+                            ? 11
+                            : sizeKey === 'huge'
+                                ? 12
+                                : layoutEditorW >= 1750
+                                    ? 11
+                                    : layoutEditorW < 620
+                                        ? 9
+                                        : 10;
+
+            const labelTextClass =
+                labelFontSizePx <= 8
+                    ? 'text-[8px]'
+                    : labelFontSizePx === 9
+                        ? 'text-[9px]'
+                        : labelFontSizePx === 11
+                            ? 'text-[11px]'
+                            : labelFontSizePx >= 12
+                                ? 'text-[12px]'
+                                : 'text-[10px]';
+
+            const displayText = String(marker.equipmentId || idx + 1);
+
+            return {
+                marker,
+                isActive,
+                showCodeLabel,
+                bg,
+                dotSizeClass,
+                dotRadiusPx,
+                labelFontSizePx,
+                labelTextClass,
+                displayText,
+            };
+        });
+
+        const labelPlacements = computeSmartLabelPlacements(
+            editorList.map((m) => ({
+                id: m.marker.id,
+                x: m.marker.x,
+                y: m.marker.y,
+                label: m.displayText,
+                showLabel: m.showCodeLabel,
+                dotRadiusPx: m.dotRadiusPx,
+                fontSizePx: m.labelFontSizePx,
+                priority: m.isActive ? 20 : 0,
+            })),
+            layoutEditorW,
+            layoutEditorH,
+            rotation
+        );
+
+        return (
+            <>
+                {editorList.map((m) => (
+                    <div
+                        key={m.marker.id}
+                        data-marker-item
+                        className={`absolute rounded-full select-none group cursor-grab after:content-[''] after:absolute after:-inset-2 after:rounded-full ${m.dotSizeClass}
+                        ${draggingMarkerId === m.marker.id ? 'opacity-90 scale-125 cursor-grabbing z-30 ring-2 ring-blue-500' : 'hover:scale-125 hover:z-30 z-10'}
+                        ${selectedMarkerId === m.marker.id ? 'ring-[3px] ring-blue-500/90 z-20' : ''}
+                    `}
+                        style={{
+                            left: `${m.marker.x}%`,
+                            top: `${m.marker.y}%`,
+                            ...getLedStyle(m.bg),
+                            transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
+                            transformOrigin: 'center center',
+                            WebkitTextSizeAdjust: 'none',
+                        }}
+                        onPointerDown={(e) => handleMarkerPointerDown(e, m.marker.id)}
+                        onClick={(e) => handleMarkerClick(e, m.marker.id)}
+                    >
+                        {!m.showCodeLabel && (
+                            <span
+                                key="hover-tip"
+                                className="pointer-events-none hidden sm:group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-1.5 py-0.5 rounded bg-slate-900/95 text-white text-[10px] font-extrabold shadow-lg whitespace-nowrap z-50"
+                            >
+                                {m.marker.equipmentId || '未命名'}
+                            </span>
+                        )}
+                    </div>
+                ))}
+
+                {editorList.map((m) => {
+                    if (!m.showCodeLabel) return null;
+                    const dir = labelPlacements[m.marker.id] || 'right';
+                    const wrapperProps = getLabelWrapperProps(dir, m.dotRadiusPx);
+                    return (
+                        <div
+                            key={`editor-code-${m.marker.id}`}
+                            className={`absolute w-0 h-0 pointer-events-none ${m.isActive ? 'z-[28]' : 'z-[24]'}`}
+                            style={{
+                                left: `${m.marker.x}%`,
+                                top: `${m.marker.y}%`,
+                                transform: rotation ? `rotate(${-rotation}deg)` : undefined,
+                            }}
+                        >
+                            <div className={wrapperProps.className} style={wrapperProps.style}>
+                                <span
+                                    data-marker-item={toolMode === 'SELECT' ? true : undefined}
+                                    onClick={toolMode === 'SELECT' ? (e) => handleMarkerClick(e, m.marker.id) : undefined}
+                                    className={`px-1 py-[1px] rounded-[3px] bg-white/95 font-bold leading-tight tracking-tight whitespace-nowrap select-none shadow-[0_1px_2px_rgba(15,23,42,0.14)] border ${
+                                        toolMode === 'SELECT' ? 'pointer-events-auto cursor-pointer' : ''
+                                    } ${
+                                        m.isActive
+                                            ? 'border-blue-500 text-blue-950'
+                                            : 'border-slate-300/90 text-slate-900'
+                                    } ${m.labelTextClass}`}
+                                >
+                                    {m.displayText}
+                                </span>
+                            </div>
+                        </div>
+                    );
+                })}
+            </>
+        );
+    }, [
+        markers,
+        markerSize,
+        selectedMarkerId,
+        draggingMarkerId,
+        markerLabelMode,
+        layoutEditorW,
+        layoutEditorH,
+        isMobileEditor,
+        zoom >= 2.2,
+        zoom >= 1.5,
+        rotation,
+        toolMode,
+        equipmentByBarcode,
+        abnormalEquipmentIds,
+        lightSettings,
+    ]);
+
     if (!isOpen) return null;
 
     return (
@@ -1562,182 +1815,8 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                 />
                                             )}
 
-                                            {/* Markers（純色圓點燈號 + 智慧 8 方位防重疊清晰編號微標籤，與「地圖檢視」一致） */}
-                                            {(() => {
-                                                const renderedEditorW = (baseMapSize?.w || 360) * zoom;
-                                                const renderedEditorH = (baseMapSize?.h || 260) * zoom;
-                                                const isMobileEditor = viewportSize.w > 0 && viewportSize.w < 640;
-                                                const autoExpand = isMobileEditor ? zoom >= 2.2 : zoom >= 1.5;
-
-                                                const classToHex: Record<string, string> = {
-                                                    'bg-red-500': '#ef4444',
-                                                    'bg-yellow-400': '#facc15',
-                                                    'bg-emerald-500': '#10b981',
-                                                    'bg-orange-500': '#f97316',
-                                                    'bg-slate-400': '#64748b',
-                                                };
-
-                                                const editorList = markers.map((marker, idx) => {
-                                                    const currentSize = marker.size || markerSize;
-                                                    const sizeKey = typeof currentSize === 'string' ? currentSize : 'medium';
-                                                    const isActive = selectedMarkerId === marker.id || draggingMarkerId === marker.id;
-                                                    const showCodeLabel =
-                                                        markerLabelMode === 'on' ||
-                                                        (markerLabelMode === 'auto' && (autoExpand || isActive));
-
-                                                    const customBg = getMarkerStyle(marker).backgroundColor as string | undefined;
-                                                    const bg = customBg || classToHex[getMarkerColor(marker)] || '#64748b';
-
-                                                    const dotSizeClass =
-                                                        sizeKey === 'tiny'
-                                                            ? 'w-2 h-2'
-                                                            : sizeKey === 'small'
-                                                                ? 'w-2.5 h-2.5'
-                                                                : sizeKey === 'large'
-                                                                    ? 'w-3.5 h-3.5'
-                                                                    : sizeKey === 'huge'
-                                                                        ? 'w-4 h-4'
-                                                                        : renderedEditorW < 620
-                                                                            ? 'w-2.5 h-2.5'
-                                                                            : 'w-2.5 h-2.5 sm:w-3 sm:h-3';
-
-                                                    const dotRadiusPx =
-                                                        sizeKey === 'tiny'
-                                                            ? 4
-                                                            : sizeKey === 'small'
-                                                                ? 5
-                                                                : sizeKey === 'large'
-                                                                    ? 7
-                                                                    : sizeKey === 'huge'
-                                                                        ? 8
-                                                                        : renderedEditorW < 620 || isMobileEditor
-                                                                            ? 5
-                                                                            : 6;
-
-                                                    const labelFontSizePx =
-                                                        sizeKey === 'tiny'
-                                                            ? 8
-                                                            : sizeKey === 'small'
-                                                                ? 9
-                                                                : sizeKey === 'large'
-                                                                    ? 11
-                                                                    : sizeKey === 'huge'
-                                                                        ? 12
-                                                                        : renderedEditorW >= 1750
-                                                                            ? 11
-                                                                            : renderedEditorW < 620
-                                                                                ? 9
-                                                                                : 10;
-
-                                                    const labelTextClass =
-                                                        labelFontSizePx <= 8
-                                                            ? 'text-[8px]'
-                                                            : labelFontSizePx === 9
-                                                                ? 'text-[9px]'
-                                                                : labelFontSizePx === 11
-                                                                    ? 'text-[11px]'
-                                                                    : labelFontSizePx >= 12
-                                                                        ? 'text-[12px]'
-                                                                        : 'text-[10px]';
-
-                                                    const displayText = String(marker.equipmentId || idx + 1);
-
-                                                    return {
-                                                        marker,
-                                                        isActive,
-                                                        showCodeLabel,
-                                                        bg,
-                                                        dotSizeClass,
-                                                        dotRadiusPx,
-                                                        labelFontSizePx,
-                                                        labelTextClass,
-                                                        displayText,
-                                                    };
-                                                });
-
-                                                const labelPlacements = computeSmartLabelPlacements(
-                                                    editorList.map((m) => ({
-                                                        id: m.marker.id,
-                                                        x: m.marker.x,
-                                                        y: m.marker.y,
-                                                        label: m.displayText,
-                                                        showLabel: m.showCodeLabel,
-                                                        dotRadiusPx: m.dotRadiusPx,
-                                                        fontSizePx: m.labelFontSizePx,
-                                                        priority: m.isActive ? 20 : 0,
-                                                    })),
-                                                    renderedEditorW,
-                                                    renderedEditorH,
-                                                    rotation
-                                                );
-
-                                                return (
-                                                    <>
-                                                        {editorList.map((m) => (
-                                                            <div
-                                                                key={m.marker.id}
-                                                                data-marker-item
-                                                                className={`absolute rounded-full select-none group cursor-grab after:content-[''] after:absolute after:-inset-2 after:rounded-full ${m.dotSizeClass}
-                                                                ${draggingMarkerId === m.marker.id ? 'opacity-90 scale-125 cursor-grabbing z-30 ring-2 ring-blue-500' : 'hover:scale-125 hover:z-30 z-10'}
-                                                                ${selectedMarkerId === m.marker.id ? 'ring-[3px] ring-blue-500/90 z-20' : ''}
-                                                            `}
-                                                                style={{
-                                                                    left: `${m.marker.x}%`,
-                                                                    top: `${m.marker.y}%`,
-                                                                    ...getLedStyle(m.bg),
-                                                                    transform: `translate(-50%, -50%) rotate(${-rotation}deg)`,
-                                                                    transformOrigin: 'center center',
-                                                                    WebkitTextSizeAdjust: 'none',
-                                                                }}
-                                                                onPointerDown={(e) => handleMarkerPointerDown(e, m.marker.id)}
-                                                                onClick={(e) => handleMarkerClick(e, m.marker.id)}
-                                                            >
-                                                                {!m.showCodeLabel && (
-                                                                    <span
-                                                                        key="hover-tip"
-                                                                        className="pointer-events-none hidden sm:group-hover:block absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-1.5 py-0.5 rounded bg-slate-900/95 text-white text-[10px] font-extrabold shadow-lg whitespace-nowrap z-50"
-                                                                    >
-                                                                        {m.marker.equipmentId || '未命名'}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        ))}
-
-                                                        {editorList.map((m) => {
-                                                            if (!m.showCodeLabel) return null;
-                                                            const dir = labelPlacements[m.marker.id] || 'right';
-                                                            const wrapperProps = getLabelWrapperProps(dir, m.dotRadiusPx);
-                                                            return (
-                                                                <div
-                                                                    key={`editor-code-${m.marker.id}`}
-                                                                    className={`absolute w-0 h-0 pointer-events-none ${m.isActive ? 'z-[28]' : 'z-[24]'}`}
-                                                                    style={{
-                                                                        left: `${m.marker.x}%`,
-                                                                        top: `${m.marker.y}%`,
-                                                                        transform: rotation ? `rotate(${-rotation}deg)` : undefined,
-                                                                    }}
-                                                                >
-                                                                    <div className={wrapperProps.className} style={wrapperProps.style}>
-                                                                        <span
-                                                                            data-marker-item={toolMode === 'SELECT' ? true : undefined}
-                                                                            onClick={toolMode === 'SELECT' ? (e) => handleMarkerClick(e, m.marker.id) : undefined}
-                                                                            className={`px-1 py-[1px] rounded-[3px] bg-white/95 font-bold leading-tight tracking-tight whitespace-nowrap select-none shadow-[0_1px_2px_rgba(15,23,42,0.14)] border ${
-                                                                                toolMode === 'SELECT' ? 'pointer-events-auto cursor-pointer' : ''
-                                                                            } ${
-                                                                                m.isActive
-                                                                                    ? 'border-blue-500 text-blue-950'
-                                                                                    : 'border-slate-300/90 text-slate-900'
-                                                                            } ${m.labelTextClass}`}
-                                                                        >
-                                                                            {m.displayText}
-                                                                        </span>
-                                                                    </div>
-                                                                </div>
-                                                            );
-                                                        })}
-                                                    </>
-                                                );
-                                            })()}
+                                            {/* Markers（純色圓點燈號 + 智慧 8 方位防重疊清晰編號微標籤，已 Memo 化與平移解耦） */}
+                                            {renderedEditorMarkers}
                                         </div>
                                     )}
                                 </div>
@@ -1790,7 +1869,7 @@ const EquipmentMapEditor: React.FC<EquipmentMapEditorProps> = ({ user, isOpen, o
                                                 {markers.map((marker, idx) => {
                                                     const isSelected = selectedMarkerId === marker.id;
                                                     const colorClass = getMarkerColor(marker);
-                                                    const rowConflict = findMapMarkerConflict(marker.equipmentId, marker.id);
+                                                    const rowConflict = markerConflictByRowId.get(marker.id) || null;
                                                     const linkedEquip = isSelected ? getLinkedEquipment(marker) : undefined;
                                                     const linkedPhotoUrl = linkedEquip?.photoUrl || (linkedEquip as any)?.photoURL || '';
                                                     const linkedLocation = linkedEquip
