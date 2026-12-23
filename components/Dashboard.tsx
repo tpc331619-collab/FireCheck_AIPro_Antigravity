@@ -1674,14 +1674,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     // Clock State & GitHub Commit Update Timestamp
     const [currentDateTime, setCurrentDateTime] = useState(new Date());
-    const [gitUpdateTime, setGitUpdateTime] = useState<string>(() =>
-        typeof __APP_UPDATE_TIME__ !== 'undefined' ? __APP_UPDATE_TIME__ : '26/11/07 11:26'
-    );
+    const buildUpdateTime = typeof __APP_UPDATE_TIME__ !== 'undefined' ? __APP_UPDATE_TIME__ : '26/12/23 18:18';
+    const [gitUpdateTime, setGitUpdateTime] = useState<string>(buildUpdateTime);
 
     useEffect(() => {
         const cached = sessionStorage.getItem('fsippro_github_update_time');
         if (cached) {
-            setGitUpdateTime(cached);
+            if (cached > buildUpdateTime) setGitUpdateTime(cached);
             return;
         }
         fetch('https://api.github.com/repos/tpc331619-collab/FireCheck_AIPro_GoogleAIStudio/commits/main')
@@ -1697,13 +1696,14 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         const hh = String(d.getHours()).padStart(2, '0');
                         const min = String(d.getMinutes()).padStart(2, '0');
                         const formatted = `${yy}/${mm}/${dd} ${hh}:${min}`;
-                        setGitUpdateTime(formatted);
-                        sessionStorage.setItem('fsippro_github_update_time', formatted);
+                        const latest = formatted > buildUpdateTime ? formatted : buildUpdateTime;
+                        setGitUpdateTime(latest);
+                        sessionStorage.setItem('fsippro_github_update_time', latest);
                     }
                 }
             })
             .catch(() => { });
-    }, []);
+    }, [buildUpdateTime]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -2845,7 +2845,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.0.6
+                                    V 3.0.7
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className={`font-mono font-semibold tracking-tight ${isDarkBg ? 'text-white/90' : 'text-slate-600'}`}>
