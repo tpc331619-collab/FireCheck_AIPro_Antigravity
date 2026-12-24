@@ -12,20 +12,28 @@ interface AuthProps {
   showUnregisteredMessage?: boolean;
   onRequestAccess?: () => void;
   currentUser?: any;
+  initialError?: string;
 }
 
-const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, showUnregisteredMessage, onRequestAccess, currentUser }) => {
+const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, showUnregisteredMessage, onRequestAccess, currentUser, initialError }) => {
   const { t } = useLanguage();
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError || '');
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const autoGuestTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   const handleGuestLogin = async () => {
     try {
       setLoading(true);
+      // 登入頁點擊「訪客模式」一律僅進入公開預設 Demo 場域，清除任何舊場域參數
+      localStorage.removeItem('guest_shared_orgId');
       if (!auth) {
         // Fallback for no auth (should not happen in prod usually)
         onLogin({ uid: 'guest', email: null, displayName: t('guest') }, true);
@@ -44,27 +52,6 @@ const Auth: React.FC<AuthProps> = ({ onLogin, showPendingMessage, isChecking, sh
       setLoading(false);
     }
   };
-
-  // Auto-enter Guest Mode when scanning the Fire Inspection Guest Pass QR Code (?guest=1)
-  useEffect(() => {
-    if (autoGuestTriggeredRef.current || showPendingMessage || showUnregisteredMessage || isChecking) return;
-    const params = new URLSearchParams(window.location.search);
-    const isGuestLink = params.get('guest') === '1' || params.get('guest') === 'true' || params.get('mode') === 'guest';
-    const sharedOrgId = params.get('orgId');
-    if (sharedOrgId) {
-      localStorage.setItem('guest_shared_orgId', sharedOrgId);
-    }
-    if (isGuestLink) {
-      autoGuestTriggeredRef.current = true;
-      // Clean ?guest=1 from URL so logging out later returns cleanly to the login screen
-      params.delete('guest');
-      if (params.get('mode') === 'guest') params.delete('mode');
-      const cleanSearch = params.toString();
-      const newUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, '', newUrl);
-      handleGuestLogin();
-    }
-  }, [showPendingMessage, showUnregisteredMessage, isChecking]);
 
   const handleGoogleLogin = async () => {
     if (!auth || !googleProvider) {

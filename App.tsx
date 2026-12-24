@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Routes, Route, Navigate, useNavigate, useParams, useLocation, useSearchParams } from 'react-router-dom';
 import Auth from './components/Auth';
 // Lazy load Dashboard & non-critical components
@@ -13,7 +13,7 @@ import { UserProfile, InspectionReport, EquipmentDefinition, EquipmentHierarchy,
 
 import { StorageService } from './services/storageService';
 import { auth } from './services/firebase';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import { isSameLogicalOrg, mapOrgIdForDevice } from './utils/demoSeeder';
 
 const GUEST_SESSION_DURATION = 30 * 60 * 1000; // 30 minutes
@@ -104,22 +104,124 @@ const App: React.FC = () => {
   const [searchParams] = useSearchParams(); // To listen to changes if needed, but MyEquipmentRoute handles it.
 
   const [accessStatus, setAccessStatus] = useState<'approved' | 'pending' | 'blocked' | 'checking' | 'idle' | 'unregistered'>('idle');
+  const [guestPassError, setGuestPassError] = useState<string>('');
+  const verifyingPassRef = useRef<boolean>(false);
 
   useEffect(() => {
     const initialParams = new URLSearchParams(window.location.search);
-    const sharedOrgFromUrl = initialParams.get('orgId');
-    const isFreshGuestScan = initialParams.get('guest') === '1' || initialParams.get('guest') === 'true' || initialParams.get('mode') === 'guest';
-    if (sharedOrgFromUrl) {
-      localStorage.setItem('guest_shared_orgId', sharedOrgFromUrl);
-    }
-    if (isFreshGuestScan) {
-      // Reset 30-minute guest timer on fresh QR scan
-      const freshExpiry = Date.now() + GUEST_SESSION_DURATION;
-      localStorage.setItem('guest_expiry', freshExpiry.toString());
+    const passToken = (initialParams.get('pass') || '').trim();
+    const isLegacyStaticGuestLink =
+      !passToken &&
+      (initialParams.get('guest') === '1' ||
+        initialParams.get('guest') === 'true' ||
+        initialParams.get('mode') === 'guest');
+
+    // Clean pass / legacy guest params from URL immediately so orgId cannot be tampered via URL
+    if (passToken || isLegacyStaticGuestLink || initialParams.has('orgId')) {
+      initialParams.delete('pass');
+      initialParams.delete('guest');
+      initialParams.delete('orgId');
+      if (initialParams.get('mode') === 'guest') initialParams.delete('mode');
+      const cleanSearch = initialParams.toString();
+      const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState({}, '', cleanUrl);
     }
 
     if (auth) {
+      if (passToken || isLegacyStaticGuestLink) {
+        verifyingPassRef.current = true;
+      }
+
+      const verifyIncomingPass = async () => {
+        if (isLegacyStaticGuestLink) {
+          localStorage.removeItem('guest_shared_orgId');
+          localStorage.removeItem('guest_expiry');
+          if (auth.currentUser) {
+            if (auth.currentUser.isAnonymous) {
+              await auth.currentUser.delete().catch(() => auth.signOut());
+            } else {
+              await auth.signOut();
+            }
+          }
+          verifyingPassRef.current = false;
+          setUser(null);
+          setAccessStatus('idle');
+          setGuestPassError('舊版固定式訪客條碼已停用並作廢，請向管理員掃描最新 30 分鐘動態通行碼。');
+          setInitializing(false);
+          return;
+        }
+
+        if (!passToken) return;
+
+        try {
+          // 掃描訪客通行碼一律以匿名唯讀身分進行雲端憑證時效查驗
+          if (auth.currentUser && !auth.currentUser.isAnonymous) {
+            await auth.signOut();
+          }
+          if (!auth.currentUser) {
+            await signInAnonymously(auth);
+          }
+
+          const check = await StorageService.verifyGuestPassToken(passToken);
+          if (!check.valid) {
+            localStorage.removeItem('guest_shared_orgId');
+            localStorage.removeItem('guest_expiry');
+            if (auth.currentUser) {
+              if (auth.currentUser.isAnonymous) {
+                await auth.currentUser.delete().catch(() => auth.signOut());
+              } else {
+                await auth.signOut();
+              }
+            }
+            verifyingPassRef.current = false;
+            setUser(null);
+            setAccessStatus('idle');
+            setGuestPassError(check.reason);
+            setInitializing(false);
+            return;
+          }
+
+          // 驗證通過：寫入授權場域與 30 分鐘唯讀連線期限
+          if (check.orgId) {
+            localStorage.setItem('guest_shared_orgId', check.orgId);
+          } else {
+            localStorage.removeItem('guest_shared_orgId');
+          }
+          const freshExpiry = Date.now() + GUEST_SESSION_DURATION;
+          localStorage.setItem('guest_expiry', freshExpiry.toString());
+
+          const anonUser = auth.currentUser!;
+          verifyingPassRef.current = false;
+          setGuestPassError('');
+          setGuestExpiry(freshExpiry);
+          setAccessStatus('approved');
+          StorageService.setGuestMode(true);
+          setUser({
+            uid: anonUser.uid,
+            email: null,
+            displayName: '訪客',
+            photoURL: null,
+            isGuest: true,
+            role: 'user',
+            currentOrganizationId: check.orgId || undefined,
+          });
+          setInitializing(false);
+        } catch (err: any) {
+          console.error('[App] Guest pass verification error:', err);
+          verifyingPassRef.current = false;
+          setUser(null);
+          setAccessStatus('idle');
+          setGuestPassError('訪客通行碼驗證失敗，請確認網路連線或重新掃描最新條碼。');
+          setInitializing(false);
+        }
+      };
+
+      if (passToken || isLegacyStaticGuestLink) {
+        verifyIncomingPass();
+      }
+
       const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+        if (verifyingPassRef.current) return;
         if (firebaseUser) {
           const isGuest = firebaseUser.isAnonymous;
           const isSuperAdmin = firebaseUser.email?.toLowerCase() === 'b28803078@gmail.com';
@@ -374,7 +476,7 @@ const App: React.FC = () => {
   if (initializing) return <div className="h-screen flex items-center justify-center bg-slate-50"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-red-600"></div></div>;
 
   if (!user) {
-    return <Auth onLogin={handleLogin} isChecking={accessStatus === 'checking'} />;
+    return <Auth onLogin={handleLogin} isChecking={accessStatus === 'checking'} initialError={guestPassError} />;
   }
 
   if (accessStatus === 'pending') {
@@ -437,7 +539,13 @@ const App: React.FC = () => {
               user={user}
               isAdmin={isAdmin}
               guestExpiry={guestExpiry}
-              onCreateNew={() => navigate('/inspection/check')}
+              onCreateNew={(initialBarcode?: string) => {
+                if (initialBarcode) {
+                  navigate(`/inspection/check?inspect=${encodeURIComponent(initialBarcode)}`);
+                } else {
+                  navigate('/inspection/check');
+                }
+              }}
               onAddEquipment={() => navigate('/equipment/new')}
               onMyEquipment={(filter) => {
                 if (filter) {

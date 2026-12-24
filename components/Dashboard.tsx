@@ -131,7 +131,7 @@ declare const __APP_UPDATE_TIME__: string;
 
 interface DashboardProps {
     user: UserProfile;
-    onCreateNew: () => void;
+    onCreateNew: (initialBarcode?: string) => void;
     onAddEquipment: () => void;
     onMyEquipment: (filter?: string) => void;
     onLogout: () => void;
@@ -589,6 +589,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     const [isInspectionModeOpen, setIsInspectionModeOpen] = useState(false);
     const [isQuickScanOpen, setIsQuickScanOpen] = useState(false);
+    const [isDirectInspectScanOpen, setIsDirectInspectScanOpen] = useState(false);
     const [isQuickSearchFocused, setIsQuickSearchFocused] = useState(false);
     const [isAddEquipmentModeOpen, setIsAddEquipmentModeOpen] = useState(false);
     // const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false); // Moved to top
@@ -1131,19 +1132,33 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
 
 
-    // Declaration Records State & Handlers
+    // Declaration Records & Config Draft State
     const [isAddingRecord, setIsAddingRecord] = useState(false);
     const [isDeclConfigExpanded, setIsDeclConfigExpanded] = useState(false);
     const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+    const [draftDeclCycle, setDraftDeclCycle] = useState<'6_MONTHS' | '1_YEAR'>('1_YEAR');
+    const [draftDeclBaseDate, setDraftDeclBaseDate] = useState<string>('');
+    const [isSavingDeclConfig, setIsSavingDeclConfig] = useState(false);
+    const [declConfigSavedNotice, setDeclConfigSavedNotice] = useState(false);
 
     useEffect(() => {
         if (isSettingsOpen) {
             // 預設將「週期與基準日設定」收折（僅在尚未設定基準日時自動展開引導設定）
             setIsDeclConfigExpanded(!declarationSettings?.nextDate);
+            setDraftDeclCycle(declarationSettings?.cycle || '1_YEAR');
+            setDraftDeclBaseDate(declarationSettings?.nextDate || '');
+            setDeclConfigSavedNotice(false);
             setIsAddingRecord(false);
             setEditingRecordId(null);
         }
     }, [isSettingsOpen]);
+
+    useEffect(() => {
+        if (!isDeclConfigExpanded) {
+            setDraftDeclCycle(declarationSettings?.cycle || '1_YEAR');
+            setDraftDeclBaseDate(declarationSettings?.nextDate || '');
+        }
+    }, [declarationSettings?.cycle, declarationSettings?.nextDate, isDeclConfigExpanded]);
     const [recordForm, setRecordForm] = useState<{
         periodLabel: string;
         targetDeadline: string;
@@ -1192,7 +1207,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const handleSaveRecord = (e?: React.FormEvent) => {
         if (e) e.preventDefault();
         if (!recordForm.actualDate) {
-            alert('請輸入真正的申報完成日期！');
+            alert('請輸入申報日期！');
             return;
         }
         const currentRecords = declarationSettings?.records || [];
@@ -1251,10 +1266,39 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             try {
                 await StorageService.saveDeclarationSettings(settings, user.uid, user.currentOrganizationId);
                 setDeclarationSettings(settings); // Update local state
+                try {
+                    localStorage.setItem(`cached_decl_${user.uid}_${user.currentOrganizationId || 'PERSONAL'}`, JSON.stringify(settings));
+                } catch { }
             } catch (error) {
                 console.error("Error saving settings:", error);
                 alert("設定儲存失敗");
+                throw error;
             }
+        }
+    };
+
+    const handleSaveDeclCycleAndBaseDate = async () => {
+        if (isSavingDeclConfig) return;
+        setIsSavingDeclConfig(true);
+        try {
+            const newSettings: DeclarationSettings = {
+                ...(declarationSettings || {
+                    lastModified: Date.now(),
+                    emailNotificationsEnabled: false,
+                    emailRecipients: [],
+                }),
+                cycle: draftDeclCycle,
+                nextDate: draftDeclBaseDate,
+                lastModified: Date.now(),
+            };
+            await handleSaveSettings(newSettings);
+            setIsDeclConfigExpanded(false);
+            setDeclConfigSavedNotice(true);
+            window.setTimeout(() => setDeclConfigSavedNotice(false), 3000);
+        } catch {
+            // error handled in handleSaveSettings
+        } finally {
+            setIsSavingDeclConfig(false);
         }
     };
 
@@ -1672,38 +1716,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         return t('evening');
     };
 
-    // Clock State & GitHub Commit Update Timestamp
+    // Clock State
     const [currentDateTime, setCurrentDateTime] = useState(new Date());
-    const buildUpdateTime = typeof __APP_UPDATE_TIME__ !== 'undefined' ? __APP_UPDATE_TIME__ : '26/12/23 18:18';
-    const [gitUpdateTime, setGitUpdateTime] = useState<string>(buildUpdateTime);
-
-    useEffect(() => {
-        const cached = sessionStorage.getItem('fsippro_github_update_time');
-        if (cached) {
-            if (cached > buildUpdateTime) setGitUpdateTime(cached);
-            return;
-        }
-        fetch('https://api.github.com/repos/tpc331619-collab/FireCheck_AIPro_GoogleAIStudio/commits/main')
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => {
-                const iso = data?.commit?.committer?.date || data?.commit?.author?.date;
-                if (iso) {
-                    const d = new Date(iso);
-                    if (!isNaN(d.getTime())) {
-                        const yy = String(d.getFullYear()).slice(-2);
-                        const mm = String(d.getMonth() + 1).padStart(2, '0');
-                        const dd = String(d.getDate()).padStart(2, '0');
-                        const hh = String(d.getHours()).padStart(2, '0');
-                        const min = String(d.getMinutes()).padStart(2, '0');
-                        const formatted = `${yy}/${mm}/${dd} ${hh}:${min}`;
-                        const latest = formatted > buildUpdateTime ? formatted : buildUpdateTime;
-                        setGitUpdateTime(latest);
-                        sessionStorage.setItem('fsippro_github_update_time', latest);
-                    }
-                }
-            })
-            .catch(() => { });
-    }, [buildUpdateTime]);
 
     useEffect(() => {
         const timer = setInterval(() => {
@@ -2845,11 +2859,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.0.7
-                                </span>
-                                <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
-                                <span className={`font-mono font-semibold tracking-tight ${isDarkBg ? 'text-white/90' : 'text-slate-600'}`}>
-                                    更新日期 {gitUpdateTime.split(' ')[0]}
+                                    V 3.0.8
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className="font-medium tracking-wide">
@@ -3498,14 +3508,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         </button>
                     )}
 
-                    {/* FAB (Quick Barcode Scan for Equipment Passport) */}
-                    {(!user.isGuest ? (isAdmin || systemSettings?.allowInspectorQuickSearch !== false) : systemSettings?.allowGuestQuickSearch !== false) && (
+                    {/* FAB (Quick Barcode Scan -> Direct Checklist Inspection) */}
+                    {(!user.isGuest
+                        ? (isAdmin || (systemSettings?.allowInspectorStartInspection !== false && systemSettings?.allowInspectorListInspection !== false))
+                        : systemSettings?.allowGuestStartInspection === true) && (
                         <button
-                            onClick={() => setIsQuickScanOpen(true)}
-                            className="fixed bottom-8 right-8 w-14 h-14 rounded-full shadow-2xl flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all z-30 ring-4 ring-white/50"
+                            onClick={() => setIsDirectInspectScanOpen(true)}
+                            className="fixed bottom-8 right-8 w-14 h-14 rounded-full shadow-2xl flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all z-30 ring-4 ring-white/50 cursor-pointer"
                             style={{ backgroundColor: THEME_COLORS.primary }}
-                            title="掃描條碼查看設備履歷"
-                            aria-label="掃描條碼查看設備履歷"
+                            title="掃描條碼直接點檢"
+                            aria-label="掃描條碼直接點檢"
                         >
                             <ScanLine className="w-6 h-6" />
                         </button>
@@ -4663,7 +4675,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                     <div className="flex items-center justify-between border-b border-slate-200 pb-2">
                                                         <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                                                             <Calendar className="w-3.5 h-3.5 text-slate-700" />
-                                                            {editingRecordId ? '編輯申報紀錄' : '新增申報完成紀錄'}
+                                                            {editingRecordId ? '編輯申報紀錄' : '新增申報紀錄'}
                                                         </span>
                                                         <button
                                                             type="button"
@@ -4675,7 +4687,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                     </div>
                                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                                                         <div>
-                                                            <label className="font-bold text-slate-800 mb-1 block">真正申報日期 *</label>
+                                                            <label className="font-bold text-slate-800 mb-1 block">申報日期 *</label>
                                                             <input
                                                                 type="date"
                                                                 value={recordForm.actualDate}
@@ -4685,7 +4697,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                             />
                                                         </div>
                                                         <div>
-                                                            <label className="font-bold text-slate-800 mb-1 block">申報期別 / 年度 *</label>
+                                                            <label className="font-bold text-slate-800 mb-1 block">申報年度 *</label>
                                                             <input
                                                                 type="text"
                                                                 placeholder="例如：2026年度 或 2026下半年"
@@ -4695,7 +4707,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                             />
                                                         </div>
                                                         <div>
-                                                            <label className="font-bold text-slate-700 mb-1 block">法定預定截止日</label>
+                                                            <label className="font-bold text-slate-700 mb-1 block">法定截止日</label>
                                                             <input
                                                                 type="date"
                                                                 value={recordForm.targetDeadline}
@@ -4714,10 +4726,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                             />
                                                         </div>
                                                         <div className="sm:col-span-2">
-                                                            <label className="font-bold text-slate-700 mb-1 block">備註（選填）</label>
+                                                            <label className="font-bold text-slate-700 mb-1 block">備註</label>
                                                             <input
                                                                 type="text"
-                                                                placeholder="選填備註事項..."
+                                                                placeholder="輸入備註事項..."
                                                                 value={recordForm.notes}
                                                                 onChange={(e) => setRecordForm({ ...recordForm, notes: e.target.value })}
                                                                 className="w-full p-2 bg-white border border-slate-300 rounded-lg font-semibold text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:ring-2 focus:ring-slate-300 focus:border-slate-600 outline-none"
@@ -4745,8 +4757,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                                             return (
                                             <div className="space-y-3.5 animate-in fade-in duration-200">
-                                                {/* 1. 頂部重點摘要：下次法定申報截止日 & 紅字倒數天數 */}
-                                                <div className="rounded-2xl bg-slate-50 border border-slate-200/90 px-4 py-3 flex items-center justify-between gap-3">
+                                                {/* 1. 頂部摘要：下次法定申報截止日 & 紅字倒數天數 */}
+                                                <div className="rounded-xl bg-slate-50 border border-slate-200/90 px-3.5 py-2.5 flex items-center justify-between gap-3">
                                                     <div className="min-w-0">
                                                         <div className="flex items-center gap-1.5 mb-0.5">
                                                             <span className="text-[11px] font-bold text-slate-500">下次申報截止日</span>
@@ -4754,7 +4766,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 {declarationSettings?.cycle === '6_MONTHS' ? '每半年' : '每年'}
                                                             </span>
                                                         </div>
-                                                        <p className="text-lg sm:text-xl font-black text-slate-900 tracking-tight tabular-nums leading-snug">
+                                                        <p className="text-base sm:text-lg font-black text-slate-900 tracking-tight tabular-nums leading-snug">
                                                             {declarationDeadline ? declarationDeadline.replace(/-/g, '/') : '尚未設定基準日'}
                                                         </p>
                                                     </div>
@@ -4762,7 +4774,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                         <div className="text-right shrink-0">
                                                             <span className="text-[11px] font-bold text-red-600/85 block mb-0.5">距離截止</span>
                                                             <div className="flex items-baseline justify-end gap-1">
-                                                                <span className="text-xl sm:text-2xl font-black tabular-nums leading-none text-red-600">
+                                                                <span className="text-lg sm:text-xl font-black tabular-nums leading-none text-red-600">
                                                                     {countdownDays}
                                                                 </span>
                                                                 <span className="text-xs font-bold text-red-600">天</span>
@@ -4771,12 +4783,13 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                     )}
                                                 </div>
 
-                                                {/* 2. 主視覺重點：歷次申報紀錄（預設直接展開，編輯時直接原位替換該筆列，不重複顯示） */}
+                                                {/* 2. 核心主視覺：歷次申報紀錄（高對比色帶卡片，清楚凸顯每次申報年度、日期與檢修機構） */}
                                                 <div className="space-y-2.5">
                                                     <div className="flex items-center justify-between px-0.5">
                                                         <div className="flex items-center gap-2">
-                                                            <h4 className="text-sm font-extrabold text-slate-800">歷次申報紀錄</h4>
-                                                            <span className="text-xs font-bold text-slate-400">
+                                                            <span className="w-1.5 h-4 rounded-full bg-emerald-600" />
+                                                            <h4 className="text-sm sm:text-[15px] font-black text-slate-900">歷次申報紀錄</h4>
+                                                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
                                                                 {declarationSettings?.records?.length || 0} 筆
                                                             </span>
                                                         </div>
@@ -4795,9 +4808,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                     {/* 新增紀錄表單（僅在「新增」而非編輯既有項目時置頂顯示） */}
                                                     {isAddingRecord && !editingRecordId && renderRecordEditorCard()}
 
-                                                    {/* 歷次紀錄清單 */}
+                                                    {/* 歷次紀錄清單（編輯時不鎖死低矮高度，避免切到下方儲存按鈕） */}
                                                     {declarationSettings?.records && declarationSettings.records.length > 0 ? (
-                                                        <div className="space-y-2 max-h-64 overflow-y-auto custom-scrollbar pr-0.5">
+                                                        <div className={`space-y-2.5 ${isAddingRecord ? '' : 'max-h-72 overflow-y-auto custom-scrollbar pr-0.5'}`}>
                                                             {declarationSettings.records.map((rec) => {
                                                                 // 若正在編輯這一筆，直接原位展開編輯表單，不再重複顯示舊卡片
                                                                 if (isAddingRecord && editingRecordId === rec.id) {
@@ -4811,44 +4824,67 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                 return (
                                                                     <div
                                                                         key={rec.id}
-                                                                        className="px-3.5 py-2.5 bg-white hover:bg-slate-50/70 rounded-xl border border-slate-200 transition-colors flex items-center justify-between gap-3"
+                                                                        className="p-3.5 bg-white hover:bg-emerald-50/20 rounded-xl border-2 border-emerald-500/45 border-l-[6px] border-l-emerald-600 shadow-sm transition-colors"
                                                                     >
-                                                                        <div className="min-w-0 space-y-0.5">
-                                                                            <div className="flex items-center gap-2 flex-wrap">
-                                                                                <span className="text-base font-black text-slate-900 tabular-nums tracking-tight">
-                                                                                    {rec.actualDate ? rec.actualDate.replace(/-/g, '/') : '未填寫日期'}
-                                                                                </span>
-                                                                                <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md">
+                                                                        <div className="flex items-start justify-between gap-2">
+                                                                            <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                                                                                <span className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-xs font-extrabold tracking-wide shrink-0">
                                                                                     {rec.periodLabel || '定期申報'}
                                                                                 </span>
-                                                                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
-                                                                                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                                                                                <div className="flex items-baseline gap-1.5">
+                                                                                    <span className="text-[11px] font-bold text-slate-500">申報日期</span>
+                                                                                    <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums tracking-tight leading-none">
+                                                                                        {rec.actualDate ? rec.actualDate.replace(/-/g, '/') : '未填寫'}
+                                                                                    </span>
+                                                                                </div>
+                                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-extrabold">
+                                                                                    <CheckCircle className="w-3 h-3 text-emerald-600" />
                                                                                     已申報
                                                                                 </span>
                                                                             </div>
-                                                                            <div className="text-xs text-slate-500 flex items-center gap-x-2.5 gap-y-0.5 flex-wrap">
-                                                                                <span>法定截止：{rec.targetDeadline ? rec.targetDeadline.replace(/-/g, '/') : '未定'}</span>
-                                                                                {rec.inspectorAgency && <span>· 機構：{rec.inspectorAgency}</span>}
-                                                                                {rec.notes && <span>· 備註：{rec.notes}</span>}
+                                                                            <div className="flex items-center gap-0.5 shrink-0 -mt-0.5">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleEditRecord(rec)}
+                                                                                    className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
+                                                                                    title="編輯此紀錄"
+                                                                                >
+                                                                                    <Edit2 className="w-3.5 h-3.5" />
+                                                                                </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => handleDeleteRecord(rec.id)}
+                                                                                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                                                    title="刪除"
+                                                                                >
+                                                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                                                </button>
                                                                             </div>
                                                                         </div>
-                                                                        <div className="flex items-center gap-0.5 shrink-0">
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleEditRecord(rec)}
-                                                                                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
-                                                                                title="編輯此紀錄"
-                                                                            >
-                                                                                <Edit2 className="w-3.5 h-3.5" />
-                                                                            </button>
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleDeleteRecord(rec.id)}
-                                                                                className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                                                                title="刪除"
-                                                                            >
-                                                                                <Trash2 className="w-3.5 h-3.5" />
-                                                                            </button>
+
+                                                                        <div className="mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                                                                            <div className="flex items-center gap-1.5">
+                                                                                <span className="text-slate-500 font-semibold shrink-0">法定截止日：</span>
+                                                                                <span className="font-bold text-slate-800 tabular-nums">
+                                                                                    {rec.targetDeadline ? rec.targetDeadline.replace(/-/g, '/') : '未定'}
+                                                                                </span>
+                                                                            </div>
+                                                                            {rec.inspectorAgency && (
+                                                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                                                    <span className="text-slate-500 font-semibold shrink-0">檢修機構：</span>
+                                                                                    <span className="font-bold text-slate-800 truncate">
+                                                                                        {rec.inspectorAgency}
+                                                                                    </span>
+                                                                                </div>
+                                                                            )}
+                                                                            {rec.notes && (
+                                                                                <div className="sm:col-span-2 flex items-start gap-1.5 pt-0.5">
+                                                                                    <span className="text-slate-500 font-semibold shrink-0">備註：</span>
+                                                                                    <span className="font-semibold text-slate-700">
+                                                                                        {rec.notes}
+                                                                                    </span>
+                                                                                </div>
+                                                                            )}
                                                                         </div>
                                                                     </div>
                                                                 );
@@ -4863,11 +4899,20 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                     )}
                                                 </div>
 
-                                                {/* 3. 低頻設定區：週期與基準日設定（預設收折，不搶主視覺） */}
+                                                {/* 3. 低頻設定區：週期與基準日設定（改為明確點擊「儲存設定」才送出，給足確認感） */}
                                                 <div className="rounded-xl border border-slate-200/90 bg-slate-50/60 overflow-hidden">
                                                     <button
                                                         type="button"
-                                                        onClick={() => setIsDeclConfigExpanded(prev => !prev)}
+                                                        onClick={() => {
+                                                            setIsDeclConfigExpanded((prev) => {
+                                                                const next = !prev;
+                                                                if (next) {
+                                                                    setDraftDeclCycle(declarationSettings?.cycle || '1_YEAR');
+                                                                    setDraftDeclBaseDate(declarationSettings?.nextDate || '');
+                                                                }
+                                                                return next;
+                                                            });
+                                                        }}
                                                         className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
                                                     >
                                                         <span className="flex items-center gap-2 text-xs font-bold text-slate-600">
@@ -4875,6 +4920,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                             申報週期與基準日設定
                                                         </span>
                                                         <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                                                            {declConfigSavedNotice && (
+                                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold animate-in fade-in duration-150">
+                                                                    <Check className="w-3 h-3 text-emerald-600" />
+                                                                    已儲存
+                                                                </span>
+                                                            )}
                                                             <span>
                                                                 {declarationSettings?.cycle === '6_MONTHS' ? '每半年' : '每年'}
                                                                 {declarationSettings?.nextDate ? ` · 基準 ${declarationSettings.nextDate.replace(/-/g, '/')}` : ' · 未設定'}
@@ -4883,100 +4934,120 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                         </span>
                                                     </button>
 
-                                                    {isDeclConfigExpanded && (
-                                                        <div className="p-3.5 border-t border-slate-200/80 bg-white space-y-3 animate-in fade-in duration-150">
-                                                            <div>
-                                                                <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                                                                    {t('declarationCycle')}
-                                                                </label>
-                                                                <div className="grid grid-cols-2 gap-2">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => {
-                                                                            const newSettings: DeclarationSettings = {
-                                                                                ...declarationSettings || { nextDate: '', lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                                cycle: '6_MONTHS',
-                                                                                lastModified: Date.now()
-                                                                            };
-                                                                            handleSaveSettings(newSettings);
-                                                                        }}
-                                                                        className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${declarationSettings?.cycle === '6_MONTHS'
-                                                                            ? 'bg-slate-900 border-slate-900 text-white'
-                                                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                                                            }`}
-                                                                    >
-                                                                        <span>{t('halfYear')}</span>
-                                                                        {declarationSettings?.cycle === '6_MONTHS' && <Check className="w-3.5 h-3.5" />}
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => {
-                                                                            const newSettings: DeclarationSettings = {
-                                                                                ...declarationSettings || { nextDate: '', lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                                cycle: '1_YEAR',
-                                                                                lastModified: Date.now()
-                                                                            };
-                                                                            handleSaveSettings(newSettings);
-                                                                        }}
-                                                                        className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${declarationSettings?.cycle === '1_YEAR'
-                                                                            ? 'bg-slate-900 border-slate-900 text-white'
-                                                                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                                                            }`}
-                                                                    >
-                                                                        <span>{t('oneYear')}</span>
-                                                                        {declarationSettings?.cycle === '1_YEAR' && <Check className="w-3.5 h-3.5" />}
-                                                                    </button>
-                                                                </div>
-                                                            </div>
+                                                    {isDeclConfigExpanded && (() => {
+                                                        const savedCycle = declarationSettings?.cycle || '1_YEAR';
+                                                        const savedDate = declarationSettings?.nextDate || '';
+                                                        const hasUnsavedDeclChanges =
+                                                            draftDeclCycle !== savedCycle || draftDeclBaseDate !== savedDate;
 
-                                                            <div>
-                                                                <label className="text-xs font-bold text-slate-600 block mb-1.5">
-                                                                    {t('declarationBaseDate')}
-                                                                </label>
-                                                                <div className="flex items-center gap-2">
-                                                                    <input
-                                                                        type="date"
-                                                                        value={declarationSettings?.nextDate || ''}
-                                                                        onChange={(e) => {
-                                                                            const newSettings: DeclarationSettings = {
-                                                                                ...declarationSettings || { lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                                nextDate: e.target.value,
-                                                                                lastModified: Date.now()
-                                                                            };
-                                                                            handleSaveSettings(newSettings);
-                                                                        }}
-                                                                        className="flex-1 py-1.5 px-3 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-300 focus:border-slate-500 transition-all outline-none font-bold text-slate-900"
-                                                                    />
-                                                                    {declarationSettings?.nextDate && (
+                                                        return (
+                                                            <div className="p-3.5 border-t border-slate-200/80 bg-white space-y-3 animate-in fade-in duration-150">
+                                                                <div>
+                                                                    <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                                                                        {t('declarationCycle')}
+                                                                    </label>
+                                                                    <div className="grid grid-cols-2 gap-2">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setDraftDeclCycle('6_MONTHS')}
+                                                                            className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${draftDeclCycle === '6_MONTHS'
+                                                                                ? 'bg-slate-900 border-slate-900 text-white'
+                                                                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                                                }`}
+                                                                        >
+                                                                            <span>{t('halfYear')}</span>
+                                                                            {draftDeclCycle === '6_MONTHS' && <Check className="w-3.5 h-3.5" />}
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setDraftDeclCycle('1_YEAR')}
+                                                                            className={`py-2 px-3 rounded-lg border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${draftDeclCycle === '1_YEAR'
+                                                                                ? 'bg-slate-900 border-slate-900 text-white'
+                                                                                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                                                                }`}
+                                                                        >
+                                                                            <span>{t('oneYear')}</span>
+                                                                            {draftDeclCycle === '1_YEAR' && <Check className="w-3.5 h-3.5" />}
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+
+                                                                <div>
+                                                                    <label className="text-xs font-bold text-slate-600 block mb-1.5">
+                                                                        {t('declarationBaseDate')}
+                                                                    </label>
+                                                                    <div className="flex items-center gap-2">
+                                                                        <input
+                                                                            type="date"
+                                                                            value={draftDeclBaseDate}
+                                                                            onChange={(e) => setDraftDeclBaseDate(e.target.value)}
+                                                                            className="flex-1 py-1.5 px-3 text-xs sm:text-sm bg-white border border-slate-300 rounded-lg focus:ring-2 focus:ring-slate-300 focus:border-slate-500 transition-all outline-none font-bold text-slate-900"
+                                                                        />
+                                                                        {draftDeclBaseDate && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setDraftDeclBaseDate('')}
+                                                                                className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-red-500 rounded-lg transition-colors shrink-0 cursor-pointer"
+                                                                                title={t('clear')}
+                                                                            >
+                                                                                <X className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                    <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                                                                        {t('declarationAutoCalc')}
+                                                                    </p>
+                                                                </div>
+
+                                                                <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                                                                    <span className="text-[11px] font-bold">
+                                                                        {hasUnsavedDeclChanges ? (
+                                                                            <span className="text-amber-600">● 尚未儲存變更</span>
+                                                                        ) : (
+                                                                            <span className="text-slate-400">設定與目前同步</span>
+                                                                        )}
+                                                                    </span>
+                                                                    <div className="flex items-center gap-2">
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => {
-                                                                                const newSettings: DeclarationSettings = {
-                                                                                    ...declarationSettings || { lastModified: Date.now(), emailNotificationsEnabled: false, emailRecipients: [] },
-                                                                                    nextDate: '',
-                                                                                    lastModified: Date.now()
-                                                                                };
-                                                                                handleSaveSettings(newSettings);
+                                                                                setDraftDeclCycle(savedCycle);
+                                                                                setDraftDeclBaseDate(savedDate);
+                                                                                setIsDeclConfigExpanded(false);
                                                                             }}
-                                                                            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-red-500 rounded-lg transition-colors shrink-0"
-                                                                            title={t('clear')}
+                                                                            className="px-3 py-1.5 bg-white border border-slate-300 text-slate-700 rounded-lg text-xs font-bold hover:bg-slate-100 transition-colors cursor-pointer"
                                                                         >
-                                                                            <X className="w-3.5 h-3.5" />
+                                                                            取消
                                                                         </button>
-                                                                    )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={handleSaveDeclCycleAndBaseDate}
+                                                                            disabled={isSavingDeclConfig}
+                                                                            className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all disabled:opacity-60 cursor-pointer"
+                                                                        >
+                                                                            {isSavingDeclConfig ? (
+                                                                                <>
+                                                                                    <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent" />
+                                                                                    <span>儲存中...</span>
+                                                                                </>
+                                                                            ) : (
+                                                                                <>
+                                                                                    <Save className="w-3.5 h-3.5" />
+                                                                                    <span>儲存設定</span>
+                                                                                </>
+                                                                            )}
+                                                                        </button>
+                                                                    </div>
                                                                 </div>
-                                                                <p className="text-[11px] text-slate-500 mt-1 leading-snug">
-                                                                    {t('declarationAutoCalc')}
-                                                                </p>
                                                             </div>
-                                                        </div>
-                                                    )}
+                                                        );
+                                                    })()}
                                                 </div>
 
-                                                {/* 4. 法規備註（紅字醒目提示） */}
+                                                {/* 4. 法規備註（紅字醒目精簡提示） */}
                                                 <p className="text-[11px] sm:text-xs font-bold text-red-600 leading-relaxed px-1 flex items-start gap-1.5">
                                                     <Info className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
-                                                    <span>消防法第 9 條：甲類場所每半年申報一次；甲類以外場所每年申報一次，請於期限前完成檢修申報。</span>
+                                                    <span>消防法第 9 條：甲類場所每半年申報一次；甲類以外場所每年申報一次。</span>
                                                 </p>
                                             </div>
                                             );
@@ -5049,6 +5120,39 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }}
                                 onCancel={() => setIsQuickScanOpen(false)}
                             // No expectedBarcode provided implies Search Mode
+                            />
+                        </Suspense>
+                    )}
+
+                    {/* 右下角掃碼按鈕：掃描條碼後直接進入清單點檢表單 */}
+                    {isDirectInspectScanOpen && (
+                        <Suspense fallback={null}>
+                            <BarcodeInputModal
+                                isOpen={isDirectInspectScanOpen}
+                                customTitle="掃描條碼直接點檢"
+                                customSubtitle="掃描或輸入設備條碼，立即開啟點檢表單"
+                                onScan={(code) => {
+                                    const clean = (code || '').trim().toUpperCase();
+                                    setIsDirectInspectScanOpen(false);
+                                    if (!clean) return;
+                                    const matched = equipment.find(
+                                        (e) =>
+                                            (e.barcode || '').trim().toUpperCase() === clean ||
+                                            e.id.trim().toUpperCase() === clean
+                                    );
+                                    if (!matched && equipment.length > 0) {
+                                        setAlertConfig({
+                                            isOpen: true,
+                                            title: '查無此設備編號',
+                                            message: `找不到條碼編號「${clean}」對應的設備，請確認條碼是否正確或是否屬於目前組織場域。`,
+                                            type: 'alert',
+                                            onConfirm: () => setAlertConfig(null),
+                                        });
+                                        return;
+                                    }
+                                    onCreateNew(matched?.barcode || clean);
+                                }}
+                                onCancel={() => setIsDirectInspectScanOpen(false)}
                             />
                         </Suspense>
                     )}
@@ -5893,7 +5997,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         equipment={passportEquipment}
                         user={user}
                         lightSettings={currentLightSettings}
-                        onStartInspection={(!user.isGuest ? (isAdmin || systemSettings?.allowInspectorStartInspection !== false) : systemSettings?.allowGuestStartInspection === true) ? () => onCreateNew() : undefined
+                        onStartInspection={(!user.isGuest ? (isAdmin || systemSettings?.allowInspectorStartInspection !== false) : systemSettings?.allowGuestStartInspection === true) ? () => onCreateNew(passportEquipment.barcode || passportEquipment.id) : undefined
                         }
                         onViewFullHistory={(!user.isGuest ? (isAdmin || systemSettings?.allowInspectorHistory !== false) : systemSettings?.allowGuestHistory !== false) ? (code) => {
                             setSearchTerm(code.toUpperCase());

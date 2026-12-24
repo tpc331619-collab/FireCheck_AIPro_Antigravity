@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { LayoutGrid, MapPin, Building2, Search, CheckCircle, AlertTriangle, X, Camera, Save, ClipboardCheck, ArrowLeft, Plus, Trash2, Edit2, RotateCw, Image as ImageIcon, Upload, Calendar, CalendarClock, Gauge, Eye, Play, Pause, FileText, ScanBarcode, Lock, Tag, Clock, Box, ChevronDown, ClipboardList } from 'lucide-react';
 import { EquipmentDefinition, UserProfile, InspectionReport, InspectionItem, InspectionStatus } from '../types';
 import { StorageService } from '../services/storageService';
@@ -21,6 +22,11 @@ interface ChecklistInspectionProps {
 const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack }) => {
     const { t } = useLanguage();
     const queryClient = useQueryClient();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const pendingAutoInspectRef = useRef<string | null>(
+        searchParams.get('inspect') ? searchParams.get('inspect')!.trim().toUpperCase() : null
+    );
+    const [reportLoadedKey, setReportLoadedKey] = useState<string>('');
     const isAdmin = user.role === 'admin' || user.email?.toLowerCase() === 'b28803078@gmail.com';
     const [loading, setLoading] = useState(true);
 
@@ -184,8 +190,22 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                 const uniqueSites = Array.from(new Set(data.map(item => item.siteName))).filter(Boolean);
                 setSites(uniqueSites);
 
-                // Auto-select first site default
-                if (uniqueSites.length > 0) {
+                // 若從首頁右下角掃碼直達 (?inspect=XXX)，優先切到該設備所屬場所與棟別
+                const targetCode = pendingAutoInspectRef.current;
+                const targetEquip = targetCode
+                    ? data.find(
+                          (e) =>
+                              (e.barcode || '').trim().toUpperCase() === targetCode ||
+                              e.id.trim().toUpperCase() === targetCode
+                      )
+                    : undefined;
+
+                if (targetEquip && targetEquip.siteName) {
+                    setSelectedSite(targetEquip.siteName);
+                    if (targetEquip.buildingName) {
+                        setSelectedBuilding(targetEquip.buildingName);
+                    }
+                } else if (uniqueSites.length > 0) {
                     setSelectedSite(uniqueSites[0]);
                 }
             } catch (error) {
@@ -350,6 +370,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                             overallStatus: 'In Progress'
                         });
                     }
+                    setReportLoadedKey(`${selectedSite}::${selectedBuilding}`);
 
                 } catch (err) {
                     console.error(err);
@@ -490,17 +511,89 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
         }
     };
 
-    const searchEquipmentByBarcode = (barcode: string) => {
-        const found = filteredEquipment.find(e => e.barcode === barcode);
-        if (found) {
-            handleSelectItem(found);
-            setManualInput(''); // 清空輸入
-        } else {
-            showAlert(
-                `找不到設備編號「${barcode}」\n\n請確認:\n1. 設備編號是否正確\n2. 設備是否屬於目前選擇的場所和建築物`,
-                '搜尋失敗'
-            );
+    // 當從首頁掃碼進入（或跨棟掃碼自動切換場所/棟別）且當日報表載入就緒後，立即自動彈出該設備點檢表單
+    useEffect(() => {
+        const targetCode = pendingAutoInspectRef.current;
+        if (!targetCode || loading || allEquipment.length === 0) return;
+
+        const targetEquip = allEquipment.find(
+            (e) =>
+                (e.barcode || '').trim().toUpperCase() === targetCode ||
+                e.id.trim().toUpperCase() === targetCode
+        );
+
+        if (!targetEquip) {
+            pendingAutoInspectRef.current = null;
+            if (searchParams.has('inspect')) {
+                const next = new URLSearchParams(searchParams);
+                next.delete('inspect');
+                setSearchParams(next, { replace: true });
+            }
+            showAlert(`找不到設備編號「${targetCode}」，請確認條碼是否正確。`, '搜尋失敗');
+            return;
         }
+
+        const expectedSite = targetEquip.siteName || selectedSite;
+        const expectedBuilding = targetEquip.buildingName || 'ALL_BUILDINGS';
+
+        if (selectedSite !== expectedSite) {
+            setSelectedSite(expectedSite);
+            return;
+        }
+        if (selectedBuilding !== expectedBuilding && selectedBuilding !== 'ALL_BUILDINGS') {
+            setSelectedBuilding(expectedBuilding);
+            return;
+        }
+        if (reportLoadedKey !== `${selectedSite}::${selectedBuilding}`) {
+            return;
+        }
+
+        pendingAutoInspectRef.current = null;
+        if (searchParams.has('inspect')) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('inspect');
+            setSearchParams(next, { replace: true });
+        }
+        handleSelectItem(targetEquip);
+    }, [loading, allEquipment, selectedSite, selectedBuilding, reportLoadedKey, currentReport]);
+
+    const searchEquipmentByBarcode = (barcode: string) => {
+        const clean = (barcode || '').trim().toUpperCase();
+        if (!clean) return;
+        const foundInCurrent = filteredEquipment.find(
+            (e) => (e.barcode || '').trim().toUpperCase() === clean || e.id.trim().toUpperCase() === clean
+        );
+        if (foundInCurrent) {
+            handleSelectItem(foundInCurrent);
+            setManualInput('');
+            return;
+        }
+
+        // 若該設備位於其他場所／建築物或被設備名稱篩選器隱藏，自動切換篩選並直接開啟點檢
+        const foundGlobal = allEquipment.find(
+            (e) => (e.barcode || '').trim().toUpperCase() === clean || e.id.trim().toUpperCase() === clean
+        );
+        if (foundGlobal) {
+            setManualInput('');
+            setSelectedEquipmentName('ALL_EQUIPMENT');
+            setStatusFilter('ALL');
+            pendingAutoInspectRef.current = clean;
+            if (foundGlobal.siteName && foundGlobal.siteName !== selectedSite) {
+                setSelectedSite(foundGlobal.siteName);
+            }
+            if (foundGlobal.buildingName && foundGlobal.buildingName !== selectedBuilding) {
+                setSelectedBuilding(foundGlobal.buildingName);
+            } else if (reportLoadedKey === `${selectedSite}::${selectedBuilding}`) {
+                pendingAutoInspectRef.current = null;
+                handleSelectItem(foundGlobal);
+            }
+            return;
+        }
+
+        showAlert(
+            `找不到設備編號「${clean}」\n\n請確認設備編號是否輸入正確。`,
+            '搜尋失敗'
+        );
     };
 
     const handleSaveInspection = async () => {
@@ -951,17 +1044,14 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                     {/* Quick Search Section */}
                     {selectedSite && selectedBuilding && (
-                        <div className="relative overflow-hidden bg-white p-5 pl-6 rounded-lg shadow-sm border border-slate-300/90 space-y-4">
+                        <div className="relative overflow-hidden bg-white px-5 py-3.5 pl-6 rounded-lg shadow-sm border border-slate-300/90">
                             <div className="absolute inset-y-0 left-0 w-1.5 bg-indigo-600" />
-                            <h3 className="font-extrabold text-slate-900 flex items-center">
-                                <Search className="w-4 h-4 mr-2 text-indigo-600" /> {t('quickSearchTitle')}
-                            </h3>
 
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
                                 {/* Barcode Scanner Button */}
                                 <button
                                     onClick={() => setScannerOpen(true)}
-                                    className="flex items-center justify-center gap-2 p-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl transition-all shadow-md hover:shadow-lg active:scale-95 cursor-pointer"
+                                    className="flex items-center justify-center gap-2 px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl transition-all shadow-md hover:shadow-lg active:scale-95 cursor-pointer"
                                 >
                                     <ScanBarcode className="w-5 h-5" />
                                     <span className="font-bold">{t('scanBarcode')}</span>

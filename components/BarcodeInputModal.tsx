@@ -9,6 +9,8 @@ interface BarcodeInputModalProps {
     equipmentPhotoUrl?: string;
     equipmentName?: string;
     equipmentLocation?: string;
+    customTitle?: string;
+    customSubtitle?: string;
     onScan: (barcode: string) => void;
     onCancel: () => void;
 }
@@ -19,6 +21,8 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
     equipmentPhotoUrl,
     equipmentName,
     equipmentLocation,
+    customTitle,
+    customSubtitle,
     onScan,
     onCancel
 }) => {
@@ -113,8 +117,8 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                 {/* Header */}
                 <div className="p-4 bg-gradient-to-r from-purple-600 to-indigo-600 flex justify-between items-center">
                     <div className="text-white">
-                        <h3 className="font-bold text-lg">{expectedBarcode ? t('deviceVerification') : t('quickSearch')}</h3>
-                        {!expectedBarcode && <p className="text-sm text-purple-100">{t('scanOrInput')}</p>}
+                        <h3 className="font-bold text-lg">{expectedBarcode ? t('deviceVerification') : (customTitle || t('quickSearch'))}</h3>
+                        {!expectedBarcode && <p className="text-sm text-purple-100">{customSubtitle || t('scanOrInput')}</p>}
                     </div>
                     <button
                         onClick={handleClose}

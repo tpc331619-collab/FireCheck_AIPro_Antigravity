@@ -2493,7 +2493,10 @@ export const StorageService = {
   },
 
   async saveSystemSettings(settings: SystemSettings): Promise<void> {
-    const cleanSettings = JSON.parse(JSON.stringify(settings)) as SystemSettings;
+    const enriched = settings.allowGuestView === false
+      ? { ...settings, guestDisabledAt: Date.now() }
+      : settings;
+    const cleanSettings = JSON.parse(JSON.stringify(enriched)) as SystemSettings;
     const CACHE_KEY = 'system_settings_cache';
     localStorage.setItem(CACHE_KEY, JSON.stringify(cleanSettings)); // Always save to cache
 
@@ -3189,8 +3192,172 @@ export const StorageService = {
       console.error('[StorageService] Delete health history error', e);
       throw e;
     }
+  },
+
+  // --- 30 分鐘自動輪換＋可一鍵作廢之動態訪客通行碼 (存於 settings/ 集合，相容現有 Firestore Rules) ---
+  async getOrIssueGuestPass(
+    organizationId: string,
+    organizationName: string,
+    options?: { forceRotate?: boolean; ttlMs?: number }
+  ): Promise<GuestPassRecord> {
+    const ttlMs = options?.ttlMs ?? 30 * 60 * 1000;
+    const safeOrgKey = (organizationId || 'PUBLIC_DEFAULT').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const currentDocId = `guest_pass_current_${safeOrgKey}`;
+
+    const generateToken = (): string => {
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      const bytes = new Uint8Array(24);
+      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        window.crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      let out = 'gp_';
+      for (let i = 0; i < bytes.length; i++) {
+        out += alphabet[bytes[i] % alphabet.length];
+      }
+      return out;
+    };
+
+    if (!db) {
+      const now = Date.now();
+      return {
+        token: generateToken(),
+        orgId: organizationId,
+        orgName: organizationName,
+        issuedAt: now,
+        expiresAt: now + ttlMs,
+        revoked: false,
+      };
+    }
+
+    const currentRef = doc(db, 'settings', currentDocId);
+    let oldTokenToRevoke: string | null = null;
+
+    try {
+      const currentSnap = await getDoc(currentRef);
+      if (currentSnap.exists()) {
+        const existing = currentSnap.data() as GuestPassRecord;
+        const stillValid =
+          !options?.forceRotate &&
+          !existing.revoked &&
+          existing.token &&
+          existing.orgId === organizationId &&
+          existing.expiresAt - Date.now() > 10_000;
+
+        if (stillValid) {
+          return existing;
+        }
+        if (existing.token) {
+          oldTokenToRevoke = existing.token;
+        }
+      }
+    } catch (e) {
+      console.warn('[StorageService] Read current guest pass error:', e);
+    }
+
+    const now = Date.now();
+    const newPass: GuestPassRecord = {
+      token: generateToken(),
+      orgId: organizationId,
+      orgName: organizationName,
+      issuedAt: now,
+      expiresAt: now + ttlMs,
+      revoked: false,
+    };
+
+    const writes: Promise<any>[] = [
+      setDoc(doc(db, 'settings', `guest_pass_token_${newPass.token}`), newPass),
+      setDoc(currentRef, newPass),
+    ];
+    if (oldTokenToRevoke) {
+      writes.push(
+        setDoc(
+          doc(db, 'settings', `guest_pass_token_${oldTokenToRevoke}`),
+          { revoked: true, revokedAt: now },
+          { merge: true }
+        ).catch(() => {})
+      );
+    }
+
+    await Promise.all(writes);
+    return newPass;
+  },
+
+  async verifyGuestPassToken(
+    rawToken: string
+  ): Promise<
+    | { valid: true; orgId: string; orgName: string; expiresAt: number }
+    | { valid: false; reason: string }
+  > {
+    const token = (rawToken || '').trim();
+    if (!/^gp_[A-Za-z0-9]{16,40}$/.test(token)) {
+      return { valid: false, reason: '無效的訪客通行碼格式，請向管理員重新掃描最新條碼。' };
+    }
+    if (!db) {
+      return { valid: false, reason: '系統資料庫尚未連線，無法驗證訪客通行碼。' };
+    }
+
+    try {
+      const [passSnap, sysSettings] = await Promise.all([
+        getDoc(doc(db, 'settings', `guest_pass_token_${token}`)),
+        this.getSystemSettings().catch(() => null),
+      ]);
+
+      if (!passSnap.exists()) {
+        return { valid: false, reason: '查無此訪客通行碼，請確認條碼是否為本系統簽發之最新通行碼。' };
+      }
+
+      const pass = passSnap.data() as GuestPassRecord;
+      if (pass.revoked) {
+        return {
+          valid: false,
+          reason: '此訪客通行碼已被作廢（系統已換發新碼），舊照片或舊連結無法再進入。',
+        };
+      }
+      if (!pass.expiresAt || Date.now() > pass.expiresAt) {
+        return {
+          valid: false,
+          reason: '此訪客通行碼已超過 30 分鐘有效時限並自動作廢，請掃描最新通行碼。',
+        };
+      }
+
+      const isDemoOrg = String(pass.orgId || '').startsWith('demo-judge-sandbox');
+      const guestDisabledAt = Number((sysSettings as any)?.guestDisabledAt || 0);
+      if (
+        sysSettings &&
+        sysSettings.allowGuestView === false &&
+        !isDemoOrg &&
+        guestDisabledAt >= (pass.issuedAt || 0)
+      ) {
+        return {
+          valid: false,
+          reason: '管理員目前已關閉外部訪客檢視權限，此通行碼已停止放行。',
+        };
+      }
+
+      return {
+        valid: true,
+        orgId: pass.orgId || '',
+        orgName: pass.orgName || '公開檢視場域',
+        expiresAt: pass.expiresAt,
+      };
+    } catch (e) {
+      console.error('[StorageService] Verify guest pass token failed:', e);
+      return { valid: false, reason: '驗證訪客通行碼時發生錯誤，請稍後再試。' };
+    }
   }
 };
+
+export interface GuestPassRecord {
+  token: string;
+  orgId: string;
+  orgName: string;
+  issuedAt: number;
+  expiresAt: number;
+  revoked?: boolean;
+  revokedAt?: number;
+}
 
 // Start of local interface definition (Fallback if types.ts update failed)
 export interface WhitelistEntry {

@@ -411,90 +411,102 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
                 {/* 定位成功：樓層平面圖檢視區 */}
                 {activeMatch && (
                     <>
-                        {/* 設備與圖面資訊條 */}
-                        <div className="px-4 py-2.5 bg-blue-50/90 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                            <div className="flex items-center gap-3 min-w-0">
-                                {locatedEquipment?.photoUrl && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setPreviewPhotoUrl(locatedEquipment.photoUrl!)}
-                                        className="relative group shrink-0 cursor-pointer"
-                                        title="點擊放大設備實景照"
-                                    >
-                                        <img
-                                            src={locatedEquipment.photoUrl}
-                                            alt={locatedEquipment.name}
-                                            className="w-11 h-11 object-cover rounded-xl border-2 border-white shadow-sm"
-                                        />
-                                        <span className="absolute inset-0 bg-slate-900/35 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                            <Eye className="w-3.5 h-3.5 text-white" />
-                                        </span>
-                                    </button>
-                                )}
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="font-mono font-black text-xs text-white bg-red-600 px-2 py-0.5 rounded-md shadow-xs">
-                                            {locatedEquipment?.barcode || activeMatch.marker.equipmentId}
-                                        </span>
-                                        <span className="font-black text-sm sm:text-base text-slate-900 truncate">
-                                            {locatedEquipment?.name || '已標記設備'}
-                                        </span>
-                                        <span className="text-xs font-bold text-blue-800 bg-white px-2 py-0.5 rounded-full border border-blue-200">
-                                            🗺️ {activeMatch.map.name}
-                                        </span>
+                        {/* 設備資訊與視角控制列（移除多餘圖檔名、放大位置字體並針對手機寬度最佳化排版） */}
+                        {(() => {
+                            const locationText = [locatedEquipment?.siteName, locatedEquipment?.buildingName]
+                                .filter(Boolean)
+                                .join(' ／ ');
+                            return (
+                                <div className="px-3 sm:px-4 py-2.5 bg-blue-50/90 border-b border-blue-200 shrink-0">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                                            {locatedEquipment?.photoUrl && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPreviewPhotoUrl(locatedEquipment.photoUrl!)}
+                                                    className="relative group shrink-0 cursor-pointer"
+                                                    title="點擊放大設備實景照"
+                                                >
+                                                    <img
+                                                        src={locatedEquipment.photoUrl}
+                                                        alt={locatedEquipment.name}
+                                                        className="w-10 h-10 sm:w-11 sm:h-11 object-cover rounded-xl border-2 border-white shadow-sm"
+                                                    />
+                                                    <span className="absolute inset-0 bg-slate-900/35 rounded-xl opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                                        <Eye className="w-3.5 h-3.5 text-white" />
+                                                    </span>
+                                                </button>
+                                            )}
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                                                    <span className="font-mono font-black text-xs text-white bg-red-600 px-2 py-0.5 rounded-md shadow-xs shrink-0">
+                                                        {locatedEquipment?.barcode || activeMatch.marker.equipmentId}
+                                                    </span>
+                                                    <span className="font-black text-sm sm:text-base text-slate-900 truncate">
+                                                        {locatedEquipment?.name || '已標記設備'}
+                                                    </span>
+                                                </div>
+                                                {/* 桌機／平板直接顯示於名稱下方 */}
+                                                {locationText && (
+                                                    <div className="hidden sm:block text-sm font-semibold text-slate-600 mt-0.5 truncate">
+                                                        位置：<strong className="font-extrabold text-slate-800">{locationText}</strong>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* 右側按鈕區（手機與桌機皆固定不換行擠壓） */}
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            {matches.length > 1 && (
+                                                <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-blue-200 text-xs font-bold text-slate-700">
+                                                    {matches.map((m, idx) => (
+                                                        <button
+                                                            key={`${m.map.id}-${idx}`}
+                                                            type="button"
+                                                            onClick={() => setActiveMatchIdx(idx)}
+                                                            className={`px-2 py-0.5 rounded cursor-pointer ${
+                                                                idx === activeMatchIdx
+                                                                    ? 'bg-blue-600 text-white'
+                                                                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                                                            }`}
+                                                        >
+                                                            {idx + 1}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setZoom(1);
+                                                    setPosition({ x: 0, y: 0 });
+                                                }}
+                                                className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-800 active:scale-95 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm transition-all cursor-pointer"
+                                                title="檢視全圖"
+                                            >
+                                                <RotateCcw className="w-3.5 h-3.5 text-slate-200 shrink-0" />
+                                                <span>全圖</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => focusOnMarker(activeMatch.marker, mapRotation, 2.3)}
+                                                className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm transition-all cursor-pointer"
+                                            >
+                                                <Crosshair className="w-3.5 h-3.5 shrink-0" />
+                                                <span>聚焦</span>
+                                            </button>
+                                        </div>
                                     </div>
-                                    {locatedEquipment?.buildingName && (
-                                        <div className="text-[11px] font-semibold text-slate-600 mt-0.5">
-                                            {locatedEquipment.siteName ? `${locatedEquipment.siteName} ／ ` : ''}
-                                            {locatedEquipment.buildingName}
+
+                                    {/* 手機版專屬滿寬位置列：字體加大且不受右側按鈕擠壓截斷 */}
+                                    {locationText && (
+                                        <div className="sm:hidden mt-1.5 pt-1.5 border-t border-blue-200/60 text-[13px] font-semibold text-slate-600 leading-snug">
+                                            位置：<strong className="font-extrabold text-slate-800">{locationText}</strong>
                                         </div>
                                     )}
                                 </div>
-                            </div>
-
-                            {/* 若多張平面圖皆標到此設備，提供切換按鈕 */}
-                            <div className="flex items-center gap-1.5 shrink-0">
-                                {matches.length > 1 && (
-                                    <div className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-blue-200 text-xs font-bold text-slate-700">
-                                        <span>圖面：</span>
-                                        {matches.map((m, idx) => (
-                                            <button
-                                                key={`${m.map.id}-${idx}`}
-                                                type="button"
-                                                onClick={() => setActiveMatchIdx(idx)}
-                                                className={`px-2 py-0.5 rounded cursor-pointer ${
-                                                    idx === activeMatchIdx
-                                                        ? 'bg-blue-600 text-white'
-                                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                                                }`}
-                                            >
-                                                {idx + 1}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setZoom(1);
-                                        setPosition({ x: 0, y: 0 });
-                                    }}
-                                    className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 active:scale-95 border border-blue-200 text-slate-700 text-xs font-extrabold flex items-center gap-1 shadow-xs transition-all cursor-pointer"
-                                    title="檢視全圖"
-                                >
-                                    <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                                    <span>全圖</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => focusOnMarker(activeMatch.marker, mapRotation, 2.3)}
-                                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-extrabold flex items-center gap-1 shadow-sm transition-all cursor-pointer"
-                                >
-                                    <Crosshair className="w-3.5 h-3.5" />
-                                    <span>聚焦</span>
-                                </button>
-                            </div>
-                        </div>
+                            );
+                        })()}
 
                         {/* 互動式平面圖畫布 */}
                         <div
