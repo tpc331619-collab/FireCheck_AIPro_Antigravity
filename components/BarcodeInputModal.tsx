@@ -279,6 +279,7 @@ const BarcodeInputModal: React.FC<BarcodeInputModalProps> = ({
                         equipmentPhotoUrl={equipmentPhotoUrl}
                         equipmentName={equipmentName}
                         equipmentLocation={equipmentLocation}
+                        customTitle={customTitle}
                         onScanSuccess={handleScanSuccess}
                         onClose={handleClose}
                         onManualInput={() => setInputMode('MANUAL')}

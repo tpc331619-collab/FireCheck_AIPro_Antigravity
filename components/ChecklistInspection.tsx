@@ -15,16 +15,27 @@ import { useQueryClient } from '@tanstack/react-query';
 interface ChecklistInspectionProps {
     user: UserProfile;
     onBack: () => void;
-    // Callback when a report is fully finished or user wants to leave? 
-    // Actually, we might just save to storage continuously.
+    // 首頁右下角「一次性掃碼點檢」專用：僅在首頁上層彈出單一設備檢查表單，儲存或取消後直接關閉回首頁，不顯示清單背景頁
+    singleInspectBarcode?: string;
+    onSingleInspectCompleted?: (equipmentName: string) => void;
 }
 
-const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack }) => {
+const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
+    user,
+    onBack,
+    singleInspectBarcode,
+    onSingleInspectCompleted,
+}) => {
     const { t } = useLanguage();
     const queryClient = useQueryClient();
+    const isSingleMode = Boolean(singleInspectBarcode);
     const [searchParams, setSearchParams] = useSearchParams();
     const pendingAutoInspectRef = useRef<string | null>(
-        searchParams.get('inspect') ? searchParams.get('inspect')!.trim().toUpperCase() : null
+        singleInspectBarcode
+            ? singleInspectBarcode.trim().toUpperCase()
+            : searchParams.get('inspect')
+                ? searchParams.get('inspect')!.trim().toUpperCase()
+                : null
     );
     const [reportLoadedKey, setReportLoadedKey] = useState<string>('');
     const isAdmin = user.role === 'admin' || user.email?.toLowerCase() === 'b28803078@gmail.com';
@@ -179,13 +190,26 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
     // 未到期提前強制檢查：記錄當下原本的到期日 (null = 一般檢查)
     const [forcedDueDate, setForcedDueDate] = useState<number | null>(null);
 
-    const showAlert = (message: string, title?: string, type: 'alert' | 'success' = 'alert') => {
+    const closeInspectionForm = () => {
+        setInspectingItem(null);
+        setActiveInspectionItem(null);
+        if (isSingleMode) {
+            onBack();
+        }
+    };
+
+    const showAlert = (message: string, title?: string, type: 'alert' | 'success' = 'alert', stayInForm = false) => {
         setAlertConfig({
             isOpen: true,
             title,
             message,
             type,
-            onConfirm: () => setAlertConfig(prev => ({ ...prev, isOpen: false }))
+            onConfirm: () => {
+                setAlertConfig(prev => ({ ...prev, isOpen: false }));
+                if (isSingleMode && !stayInForm) {
+                    onBack();
+                }
+            }
         });
     };
 
@@ -437,7 +461,10 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                         setAlertConfig(prev => ({ ...prev, isOpen: false }));
                         openInspectionForm(item, inspectionItem?.forcedFromDueDate || null);
                     },
-                    onCancel: () => setAlertConfig(prev => ({ ...prev, isOpen: false }))
+                    onCancel: () => {
+                        setAlertConfig(prev => ({ ...prev, isOpen: false }));
+                        if (isSingleMode) onBack();
+                    }
                 });
                 return;
             }
@@ -461,7 +488,10 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                     setAlertConfig(prev => ({ ...prev, isOpen: false }));
                     openInspectionForm(item, dueDate);
                 },
-                onConfirm: () => setAlertConfig(prev => ({ ...prev, isOpen: false }))
+                onConfirm: () => {
+                    setAlertConfig(prev => ({ ...prev, isOpen: false }));
+                    if (isSingleMode) onBack();
+                }
             });
             return;
         }
@@ -619,12 +649,12 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
         // Ensure notes and photo if abnormal
         if (activeInspectionItem.status === InspectionStatus.Abnormal) {
             if (!activeInspectionItem.notes.trim()) {
-                showAlert('檢查結果異常，請務必填寫異常說明！');
+                showAlert('檢查結果異常，請務必填寫異常說明！', undefined, 'alert', true);
                 abnormalSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 return;
             }
             if (!(activeInspectionItem.abnormalPhotoUrl || activeInspectionItem.photoUrl)) {
-                showAlert('檢查結果異常，請務必拍攝或上傳異常現場照片！');
+                showAlert('檢查結果異常，請務必拍攝或上傳異常現場照片！', undefined, 'alert', true);
                 abnormalSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 return;
             }
@@ -819,23 +849,43 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
                 setCurrentReport({ ...cleanedReport, id: reportTarget.id, updatedAt: now });
             }
 
-            showToast(`✅ 檢查完成！\n設備：${inspectingItem.name}`);
+            const completedName = inspectingItem.name;
             setForcedDueDate(null);
             setInspectingItem(null);
             setActiveInspectionItem(null);
             setInspectingTags([]);
             setTagInput('');
             setShowTagInput(false);
+
+            if (isSingleMode) {
+                onSingleInspectCompleted?.(completedName);
+                onBack();
+                return;
+            }
+
+            showToast(`✅ 檢查完成！\n設備：${completedName}`);
         } catch (e: any) {
             console.error("Save failed:", e);
-            showAlert(`儲存失敗：${e.message || '未知錯誤'}`);
+            showAlert(`儲存失敗：${e.message || '未知錯誤'}`, undefined, 'alert', true);
         } finally {
             setIsSavingInspection(false);
         }
     };
 
     return (
-        <div className="flex flex-col h-full bg-gradient-to-br from-slate-200/90 via-slate-100 to-zinc-200/80 relative text-slate-800">
+        <div className={isSingleMode ? 'text-slate-800' : 'flex flex-col h-full bg-gradient-to-br from-slate-200/90 via-slate-100 to-zinc-200/80 relative text-slate-800'}>
+            {/* 首頁一次性掃碼點檢：載入當日報表瞬間的輕量遮罩，不渲染後方清單頁 */}
+            {isSingleMode && !inspectingItem && !alertConfig.isOpen && (
+                <div className="fixed inset-0 z-[75] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center">
+                    <div className="bg-white px-5 py-4 rounded-2xl shadow-2xl flex items-center gap-3">
+                        <div className="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-sm font-bold text-slate-700">載入設備檢查項目中...</span>
+                    </div>
+                </div>
+            )}
+
+            {!isSingleMode && (
+            <>
             {/* Header */}
             <div className="bg-white/95 backdrop-blur-md shadow-sm border-b border-slate-300/80 sticky top-0 z-40">
                 <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3">
@@ -1413,17 +1463,19 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                 </div>
             </div>
+            </>
+            )}
 
             {/* Modal for Inspection */}
             {inspectingItem && activeInspectionItem && (
-                <div className="fixed inset-0 bg-slate-900/70 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in">
+                <div className="fixed inset-0 bg-slate-900/70 z-[80] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in">
                     <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl flex flex-col max-h-[90vh] animate-in zoom-in-95">
                         <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50 rounded-t-2xl">
                             <div>
                                 <h3 className="font-bold text-lg text-slate-800">檢查: {inspectingItem.name}</h3>
                                 <p className="text-xs text-slate-500">{inspectingItem.barcode}</p>
                             </div>
-                            <button onClick={() => setInspectingItem(null)} className="text-slate-400 hover:text-slate-600">
+                            <button onClick={closeInspectionForm} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                                 <X className="w-6 h-6" />
                             </button>
                         </div>
@@ -1869,8 +1921,8 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
 
                             <div className="flex gap-3">
                                 <button
-                                    onClick={() => setInspectingItem(null)}
-                                    className="flex-1 py-3 text-slate-600 font-bold hover:bg-slate-200 rounded-xl transition-colors"
+                                    onClick={closeInspectionForm}
+                                    className="flex-1 py-3 text-slate-600 font-bold hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                                 >
                                     取消
                                 </button>

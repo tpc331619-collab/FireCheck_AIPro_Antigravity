@@ -11,6 +11,7 @@ interface BarcodeScannerProps {
     equipmentPhotoUrl?: string;
     equipmentName?: string;
     equipmentLocation?: string;
+    customTitle?: string;
 }
 
 const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
@@ -21,6 +22,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
     equipmentPhotoUrl,
     equipmentName,
     equipmentLocation,
+    customTitle,
 }) => {
     const { t } = useLanguage();
     const scannerRef = useRef<Html5Qrcode | null>(null);
@@ -235,7 +237,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({
                     <div className="flex items-center gap-2 text-white">
                         <Camera className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                         <h3 className="font-bold text-base">
-                            {expectedBarcode ? t('deviceVerification') : t('scanBarcode')}
+                            {expectedBarcode ? t('deviceVerification') : (customTitle || t('scanBarcode'))}
                         </h3>
                     </div>
                     <button

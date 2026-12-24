@@ -35,6 +35,7 @@ const AdminDashboard = lazy(() => import('./AdminDashboard'));
 const GuestShareModal = lazy(() => import('./GuestShareModal'));
 const EquipmentLocatorModal = lazy(() => import('./EquipmentLocatorModal'));
 const MapViewInspection = lazy(() => import('./MapViewInspection'));
+const ChecklistInspection = lazy(() => import('./ChecklistInspection'));
 const AbnormalRecheckList = lazy(() => import('./AbnormalRecheckList'));
 const HistoryTable = lazy(() => import('./HistoryTable'));
 const EquipmentMapEditor = lazy(() => import('./EquipmentMapEditor'));
@@ -589,6 +590,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     const [isInspectionModeOpen, setIsInspectionModeOpen] = useState(false);
     const [isQuickScanOpen, setIsQuickScanOpen] = useState(false);
+    const [isOneOffScanOpen, setIsOneOffScanOpen] = useState(false);
+    const [oneOffInspectBarcode, setOneOffInspectBarcode] = useState<string | null>(null);
+    const [oneOffToast, setOneOffToast] = useState<string | null>(null);
     const [isQuickSearchFocused, setIsQuickSearchFocused] = useState(false);
     const [isAddEquipmentModeOpen, setIsAddEquipmentModeOpen] = useState(false);
     // const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false); // Moved to top
@@ -3507,16 +3511,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         </button>
                     )}
 
-                    {/* FAB (Quick Barcode Scan -> Directly enter Checklist Inspection & open Barcode Scanner) */}
+                    {/* FAB (One-Off Barcode Scan -> Single Equipment Inspection Modal -> Return directly to Dashboard) */}
                     {(!user.isGuest
                         ? (isAdmin || (systemSettings?.allowInspectorStartInspection !== false && systemSettings?.allowInspectorListInspection !== false))
                         : systemSettings?.allowGuestStartInspection === true) && (
                         <button
-                            onClick={() => onCreateNew(undefined, true)}
+                            onClick={() => setIsOneOffScanOpen(true)}
                             className="fixed bottom-8 right-8 w-14 h-14 rounded-full shadow-2xl flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all z-30 ring-4 ring-white/50 cursor-pointer"
                             style={{ backgroundColor: THEME_COLORS.primary }}
-                            title="進入掃描條碼點檢"
-                            aria-label="進入掃描條碼點檢"
+                            title="單次掃描條碼點檢"
+                            aria-label="單次掃描條碼點檢"
                         >
                             <ScanLine className="w-6 h-6" />
                         </button>
@@ -5121,6 +5125,73 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                             // No expectedBarcode provided implies Search Mode
                             />
                         </Suspense>
+                    )}
+
+                    {/* 首頁右下角單次掃碼點檢：1. 開啟掃碼 -> 2. 直接在首頁上層彈出檢查項目視窗 -> 3. 完成或取消後直接回首頁 */}
+                    {isOneOffScanOpen && (
+                        <Suspense fallback={null}>
+                            <BarcodeInputModal
+                                isOpen={isOneOffScanOpen}
+                                customTitle="掃描條碼點檢"
+                                customSubtitle="掃描或輸入設備條碼，完成單次檢查後自動返回首頁"
+                                onScan={async (code) => {
+                                    const clean = (code || '').trim().toUpperCase();
+                                    setIsOneOffScanOpen(false);
+                                    if (!clean) return;
+
+                                    const list =
+                                        equipment.length > 0
+                                            ? equipment
+                                            : await StorageService.getEquipmentDefinitions(
+                                                  user.uid,
+                                                  user.currentOrganizationId
+                                              );
+                                    const matched = list.find(
+                                        (e) =>
+                                            (e.barcode || '').trim().toUpperCase() === clean ||
+                                            e.id.trim().toUpperCase() === clean
+                                    );
+                                    if (!matched) {
+                                        setAlertConfig({
+                                            isOpen: true,
+                                            title: '查無此設備編號',
+                                            message: `找不到條碼編號「${clean}」對應的設備，請確認條碼是否正確或是否屬於目前組織場域。`,
+                                            type: 'alert',
+                                            onConfirm: () => setAlertConfig(null),
+                                        });
+                                        return;
+                                    }
+                                    setOneOffInspectBarcode(matched.barcode || matched.id);
+                                }}
+                                onCancel={() => setIsOneOffScanOpen(false)}
+                            />
+                        </Suspense>
+                    )}
+
+                    {oneOffInspectBarcode && (
+                        <Suspense fallback={null}>
+                            <ChecklistInspection
+                                user={user}
+                                singleInspectBarcode={oneOffInspectBarcode}
+                                onSingleInspectCompleted={(eqName) => {
+                                    setOneOffToast(`檢查完成：${eqName}`);
+                                    window.setTimeout(() => setOneOffToast(null), 2800);
+                                }}
+                                onBack={() => {
+                                    setOneOffInspectBarcode(null);
+                                    refetchReports();
+                                }}
+                            />
+                        </Suspense>
+                    )}
+
+                    {oneOffToast && (
+                        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] animate-in fade-in slide-in-from-bottom-4 duration-200 pointer-events-none">
+                            <div className="bg-slate-900 text-white px-5 py-2.5 rounded-full shadow-xl flex items-center gap-2.5 border border-white/15">
+                                <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                                <span className="text-sm font-bold tracking-wide">{oneOffToast}</span>
+                            </div>
+                        </div>
                     )}
 
 
