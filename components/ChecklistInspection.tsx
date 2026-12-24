@@ -133,9 +133,18 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
         }
     };
 
-    // Barcode Scanner State
-    const [scannerOpen, setScannerOpen] = useState(false);
+    // Barcode Scanner State（若從首頁右下角掃碼鈕直達 ?autoScan=1，進場立即自動打開掃描器）
+    const [scannerOpen, setScannerOpen] = useState<boolean>(() => searchParams.get('autoScan') === '1');
     const [manualInput, setManualInput] = useState('');
+
+    useEffect(() => {
+        if (searchParams.get('autoScan') === '1') {
+            setScannerOpen(true);
+            const next = new URLSearchParams(searchParams);
+            next.delete('autoScan');
+            setSearchParams(next, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
 
     // Completed Records Modal State
     const [showCompletedModal, setShowCompletedModal] = useState(false);
@@ -560,6 +569,13 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({ user, onBack 
     const searchEquipmentByBarcode = (barcode: string) => {
         const clean = (barcode || '').trim().toUpperCase();
         if (!clean) return;
+
+        // 若相機在設備清冊剛載入完前就秒掃成功，先排入待開啟佇列，資料一就緒立即自動彈出點檢表單
+        if (loading || allEquipment.length === 0) {
+            pendingAutoInspectRef.current = clean;
+            return;
+        }
+
         const foundInCurrent = filteredEquipment.find(
             (e) => (e.barcode || '').trim().toUpperCase() === clean || e.id.trim().toUpperCase() === clean
         );

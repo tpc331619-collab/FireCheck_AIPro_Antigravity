@@ -131,7 +131,7 @@ declare const __APP_UPDATE_TIME__: string;
 
 interface DashboardProps {
     user: UserProfile;
-    onCreateNew: (initialBarcode?: string) => void;
+    onCreateNew: (initialBarcode?: string, autoOpenScanner?: boolean) => void;
     onAddEquipment: () => void;
     onMyEquipment: (filter?: string) => void;
     onLogout: () => void;
@@ -589,7 +589,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     const [isInspectionModeOpen, setIsInspectionModeOpen] = useState(false);
     const [isQuickScanOpen, setIsQuickScanOpen] = useState(false);
-    const [isDirectInspectScanOpen, setIsDirectInspectScanOpen] = useState(false);
     const [isQuickSearchFocused, setIsQuickSearchFocused] = useState(false);
     const [isAddEquipmentModeOpen, setIsAddEquipmentModeOpen] = useState(false);
     // const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false); // Moved to top
@@ -3508,16 +3507,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         </button>
                     )}
 
-                    {/* FAB (Quick Barcode Scan -> Direct Checklist Inspection) */}
+                    {/* FAB (Quick Barcode Scan -> Directly enter Checklist Inspection & open Barcode Scanner) */}
                     {(!user.isGuest
                         ? (isAdmin || (systemSettings?.allowInspectorStartInspection !== false && systemSettings?.allowInspectorListInspection !== false))
                         : systemSettings?.allowGuestStartInspection === true) && (
                         <button
-                            onClick={() => setIsDirectInspectScanOpen(true)}
+                            onClick={() => onCreateNew(undefined, true)}
                             className="fixed bottom-8 right-8 w-14 h-14 rounded-full shadow-2xl flex items-center justify-center text-white hover:scale-105 active:scale-95 transition-all z-30 ring-4 ring-white/50 cursor-pointer"
                             style={{ backgroundColor: THEME_COLORS.primary }}
-                            title="掃描條碼直接點檢"
-                            aria-label="掃描條碼直接點檢"
+                            title="進入掃描條碼點檢"
+                            aria-label="進入掃描條碼點檢"
                         >
                             <ScanLine className="w-6 h-6" />
                         </button>
@@ -5120,39 +5119,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }}
                                 onCancel={() => setIsQuickScanOpen(false)}
                             // No expectedBarcode provided implies Search Mode
-                            />
-                        </Suspense>
-                    )}
-
-                    {/* 右下角掃碼按鈕：掃描條碼後直接進入清單點檢表單 */}
-                    {isDirectInspectScanOpen && (
-                        <Suspense fallback={null}>
-                            <BarcodeInputModal
-                                isOpen={isDirectInspectScanOpen}
-                                customTitle="掃描條碼直接點檢"
-                                customSubtitle="掃描或輸入設備條碼，立即開啟點檢表單"
-                                onScan={(code) => {
-                                    const clean = (code || '').trim().toUpperCase();
-                                    setIsDirectInspectScanOpen(false);
-                                    if (!clean) return;
-                                    const matched = equipment.find(
-                                        (e) =>
-                                            (e.barcode || '').trim().toUpperCase() === clean ||
-                                            e.id.trim().toUpperCase() === clean
-                                    );
-                                    if (!matched && equipment.length > 0) {
-                                        setAlertConfig({
-                                            isOpen: true,
-                                            title: '查無此設備編號',
-                                            message: `找不到條碼編號「${clean}」對應的設備，請確認條碼是否正確或是否屬於目前組織場域。`,
-                                            type: 'alert',
-                                            onConfirm: () => setAlertConfig(null),
-                                        });
-                                        return;
-                                    }
-                                    onCreateNew(matched?.barcode || clean);
-                                }}
-                                onCancel={() => setIsDirectInspectScanOpen(false)}
                             />
                         </Suspense>
                     )}

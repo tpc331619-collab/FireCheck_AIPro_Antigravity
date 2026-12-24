@@ -539,9 +539,11 @@ const App: React.FC = () => {
               user={user}
               isAdmin={isAdmin}
               guestExpiry={guestExpiry}
-              onCreateNew={(initialBarcode?: string) => {
+              onCreateNew={(initialBarcode?: string, autoOpenScanner?: boolean) => {
                 if (initialBarcode) {
                   navigate(`/inspection/check?inspect=${encodeURIComponent(initialBarcode)}`);
+                } else if (autoOpenScanner) {
+                  navigate('/inspection/check?autoScan=1');
                 } else {
                   navigate('/inspection/check');
                 }
