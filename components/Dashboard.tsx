@@ -1712,32 +1712,38 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         }
     };
 
-    const getTimeGreeting = () => {
-        const hour = new Date().getHours();
+    const getTimeGreeting = (now = new Date()) => {
+        const hour = now.getHours();
         if (hour < 12) return t('morning');
         if (hour < 18) return t('afternoon');
         return t('evening');
     };
 
-    // Clock State
-    const [currentDateTime, setCurrentDateTime] = useState(new Date());
-
-    useEffect(() => {
-        const timer = setInterval(() => {
-            setCurrentDateTime(new Date());
-        }, 1000);
-        return () => clearInterval(timer);
-    }, []);
-
-    const formatDateTime = (date: Date) => {
+    const formatDateOnly = (date: Date) => {
         const yyyy = date.getFullYear();
         const mm = String(date.getMonth() + 1).padStart(2, '0');
         const dd = String(date.getDate()).padStart(2, '0');
-        const hh = String(date.getHours()).padStart(2, '0');
-        const min = String(date.getMinutes()).padStart(2, '0');
-        const ss = String(date.getSeconds()).padStart(2, '0');
         return `${yyyy}/${mm}/${dd}`;
     };
+
+    // 僅在「日期跨日」或「早／午／晚問候時段切換」時才觸發重繪，消除原本每秒 setCurrentDateTime(new Date()) 造成的每小時 3,600 次整頁無效重繪
+    const [dateGreetingSnap, setDateGreetingSnap] = useState(() => {
+        const now = new Date();
+        const slot = now.getHours() < 12 ? 'M' : now.getHours() < 18 ? 'A' : 'E';
+        return { dateStr: formatDateOnly(now), slot };
+    });
+
+    useEffect(() => {
+        const timer = setInterval(() => {
+            const now = new Date();
+            const dateStr = formatDateOnly(now);
+            const slot = now.getHours() < 12 ? 'M' : now.getHours() < 18 ? 'A' : 'E';
+            setDateGreetingSnap((prev) =>
+                prev.dateStr === dateStr && prev.slot === slot ? prev : { dateStr, slot }
+            );
+        }, 60_000);
+        return () => clearInterval(timer);
+    }, []);
 
     // --- Setting Handlers ---
     const handleUpdateProfile = async () => {
@@ -2066,7 +2072,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                             <div>
                                 <p className={`text-sm font-bold transition-colors ${styles.isDark ? 'text-white drop-shadow-sm' : 'text-slate-800'}`}>{getTimeGreeting()}，{user.displayName || t('guest')}</p>
-                                <p className={`text-xs mt-0.5 transition-colors ${styles.isDark ? 'text-slate-300' : 'text-slate-500'}`}>{formatDateTime(currentDateTime)}</p>
+                                <p className={`text-xs mt-0.5 transition-colors ${styles.isDark ? 'text-slate-300' : 'text-slate-500'}`}>{dateGreetingSnap.dateStr}</p>
                             </div>
                             <div
                                 className={`relative w-12 h-12 rounded-full p-[3px] shadow-md transition-all ${!user.isGuest ? 'hover:scale-105 cursor-pointer' : ''}`}
@@ -2862,7 +2868,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.0.8
+                                    V 3.0.9
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className="font-medium tracking-wide">

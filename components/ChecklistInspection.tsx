@@ -213,34 +213,46 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
         });
     };
 
-    // Load Initial Data (All Equipment & Settings)
+    // Load Initial Data (優先直接複用首頁已快取之 React Query 設備清單，0ms 秒開不重複打 Firestore)
     useEffect(() => {
+        const applyEquipmentList = (data: EquipmentDefinition[]) => {
+            setAllEquipment(data);
+            const uniqueSites = Array.from(new Set(data.map(item => item.siteName))).filter(Boolean);
+            setSites(uniqueSites);
+
+            const targetCode = pendingAutoInspectRef.current;
+            const targetEquip = targetCode
+                ? data.find(
+                      (e) =>
+                          (e.barcode || '').trim().toUpperCase() === targetCode ||
+                          e.id.trim().toUpperCase() === targetCode
+                  )
+                : undefined;
+
+            if (targetEquip && targetEquip.siteName) {
+                setSelectedSite(targetEquip.siteName);
+                if (targetEquip.buildingName) {
+                    setSelectedBuilding(targetEquip.buildingName);
+                }
+            } else if (uniqueSites.length > 0) {
+                setSelectedSite(uniqueSites[0]);
+            }
+        };
+
+        const cachedEquip = queryClient.getQueryData<EquipmentDefinition[]>(
+            EQUIPMENT_KEYS.all(user.uid, user.currentOrganizationId)
+        );
+        if (cachedEquip && cachedEquip.length > 0) {
+            applyEquipmentList(cachedEquip);
+            setLoading(false);
+            return;
+        }
+
         const fetchData = async () => {
             setLoading(true);
             try {
                 const data = await StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId);
-                setAllEquipment(data);
-                const uniqueSites = Array.from(new Set(data.map(item => item.siteName))).filter(Boolean);
-                setSites(uniqueSites);
-
-                // 若從首頁右下角掃碼直達 (?inspect=XXX)，優先切到該設備所屬場所與棟別
-                const targetCode = pendingAutoInspectRef.current;
-                const targetEquip = targetCode
-                    ? data.find(
-                          (e) =>
-                              (e.barcode || '').trim().toUpperCase() === targetCode ||
-                              e.id.trim().toUpperCase() === targetCode
-                      )
-                    : undefined;
-
-                if (targetEquip && targetEquip.siteName) {
-                    setSelectedSite(targetEquip.siteName);
-                    if (targetEquip.buildingName) {
-                        setSelectedBuilding(targetEquip.buildingName);
-                    }
-                } else if (uniqueSites.length > 0) {
-                    setSelectedSite(uniqueSites[0]);
-                }
+                applyEquipmentList(data);
             } catch (error) {
                 console.error("Failed to load equipment", error);
             } finally {
@@ -248,7 +260,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
             }
         };
         fetchData();
-    }, [user.uid, user.currentOrganizationId]);
+    }, [user.uid, user.currentOrganizationId, queryClient]);
 
     // Update Buildings based on Site
     useEffect(() => {

@@ -14,6 +14,8 @@ const _reportItemsCache = new Map<string, { fingerprint: string; items: Inspecti
 const _inFlightReportItems = new Map<string, Promise<InspectionItem[]>>();
 const _mapsCache = new Map<string, { ts: number; data: EquipmentMap[] }>();
 const MAPS_CACHE_TTL_MS = 2 * 60 * 1000; // 2 分鐘
+const _todayReportsCache = new Map<string, { ts: number; data: InspectionReport[] }>();
+const TODAY_REPORTS_CACHE_TTL_MS = 45 * 1000; // 45 秒短期快取（儲存/更新/刪除報表時立即自動清除）
 
 function getReportFingerprint(r: any): string {
   const s = r.stats || {};
@@ -184,6 +186,7 @@ export const StorageService = {
   clearCaches() {
     _reportItemsCache.clear();
     _mapsCache.clear();
+    _todayReportsCache.clear();
   },
 
   setGuestMode(enabled: boolean) {
@@ -271,6 +274,15 @@ export const StorageService = {
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const currentYear = now.getFullYear();
+    const scopeKey = `${userId}_${organizationId || 'PERSONAL'}_${startOfDay}`;
+
+    const cached = _todayReportsCache.get(scopeKey);
+    if (cached && Date.now() - cached.ts < TODAY_REPORTS_CACHE_TTL_MS) {
+      return cached.data.map((r) => ({
+        ...r,
+        items: Array.isArray(r.items) ? [...r.items] : r.items,
+      }));
+    }
 
     const headers = await this.getReports(userId, currentYear, false, organizationId);
     const todayReports = headers.filter((r) => {
@@ -284,6 +296,7 @@ export const StorageService = {
         await hydrateReportsItemsCached(`reports_${currentYear}`, needHydrate);
       }
     }
+    _todayReportsCache.set(scopeKey, { ts: Date.now(), data: todayReports });
     return todayReports;
   },
 
@@ -436,6 +449,7 @@ export const StorageService = {
   },
 
   async saveReport(report: Omit<InspectionReport, 'id'>, userId: string, organizationId?: string | null): Promise<string> {
+    _todayReportsCache.clear();
     // Separate items from report data & deduplicate by equipmentId
     const { items: rawItems, ...reportData } = report;
     const items = dedupeInspectionItems(rawItems || []);
@@ -600,6 +614,7 @@ export const StorageService = {
   },
 
   async deleteReport(reportId: string, date: number | string, userId: string, organizationId?: string | null): Promise<void> {
+    _todayReportsCache.clear();
     if (this.isGuest || !db) {
       const dataStr = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (!dataStr) return;
@@ -631,6 +646,7 @@ export const StorageService = {
   },
 
   async deleteInspectionItem(reportId: string, date: number | string, userId: string, equipmentId: string): Promise<void> {
+    _todayReportsCache.clear();
     const cleanId = reportId.trim();
     if (!cleanId) throw new Error("Report ID is required");
 
@@ -732,6 +748,7 @@ export const StorageService = {
   },
 
   async updateReport(report: InspectionReport): Promise<void> {
+    _todayReportsCache.clear();
     const { id, items: rawItems, ...reportData } = report;
     const items = dedupeInspectionItems(rawItems || []);
 
