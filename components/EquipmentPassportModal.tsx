@@ -361,12 +361,16 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
 
                             {equipment.tags && equipment.tags.length > 0 && (
                                 <div className="flex flex-wrap gap-1 mt-2">
-                                    {equipment.tags.map(tag => (
-                                        <span key={tag} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-teal-500/20 text-teal-200 border border-teal-400/30 rounded text-[10px] font-bold">
-                                            <Tag className="w-2.5 h-2.5" />
-                                            {tag}
-                                        </span>
-                                    ))}
+                                    {equipment.tags.map(tag => {
+                                        const cleanTag = (tag || '').replace(/^#+/, '').trim();
+                                        if (!cleanTag) return null;
+                                        return (
+                                            <span key={tag} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-teal-500/20 text-teal-200 border border-teal-400/30 rounded text-[10px] font-bold">
+                                                <Tag className="w-2.5 h-2.5" />
+                                                #{cleanTag}
+                                            </span>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>

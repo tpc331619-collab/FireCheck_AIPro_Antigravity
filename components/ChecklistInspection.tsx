@@ -70,9 +70,25 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
     // Report State
     const [currentReport, setCurrentReport] = useState<InspectionReport | null>(null);
 
-    // Status Filter for Interactive Cards
+    // Status & Tag Filter for Interactive Cards
     type StatusFilterType = 'ALL' | 'PENDING' | 'COMPLETED_NORMAL' | 'ABNORMAL' | 'NOT_NEEDED';
     const [statusFilter, setStatusFilter] = useState<StatusFilterType>('ALL');
+    const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
+    const [isChecklistTagsOpen, setIsChecklistTagsOpen] = useState(false);
+    const normalizeTag = (raw: string) => (raw || '').replace(/^#+/, '').trim();
+
+    const availableChecklistTags = useMemo(() => {
+        const counts = new Map<string, number>();
+        filteredEquipment.forEach((e) => {
+            (e.tags || []).forEach((t) => {
+                const clean = normalizeTag(t);
+                if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
+            });
+        });
+        return Array.from(counts.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    }, [filteredEquipment]);
 
     const getItemCategory = (e: EquipmentDefinition): 'PENDING' | 'COMPLETED_NORMAL' | 'ABNORMAL' | 'NOT_NEEDED' => {
         const inspectionItem = (currentReport?.items || []).find((i: any) => i.equipmentId === e.id);
@@ -107,9 +123,14 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
     };
 
     const displayedEquipment = useMemo(() => {
-        if (statusFilter === 'ALL') return filteredEquipment;
-        return filteredEquipment.filter(e => getItemCategory(e) === statusFilter);
-    }, [filteredEquipment, statusFilter, currentReport, lightSettings, pendingAbnormalMap]);
+        let list = statusFilter === 'ALL'
+            ? filteredEquipment
+            : filteredEquipment.filter(e => getItemCategory(e) === statusFilter);
+        if (selectedTagFilter) {
+            list = list.filter(e => e.tags && e.tags.some(t => normalizeTag(t) === selectedTagFilter));
+        }
+        return list;
+    }, [filteredEquipment, statusFilter, selectedTagFilter, currentReport, lightSettings, pendingAbnormalMap]);
 
     // Inspection Modal State (To be implemented, maybe simplistic for now)
     const [inspectingItem, setInspectingItem] = useState<EquipmentDefinition | null>(null);
@@ -679,11 +700,15 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
         let finalTags = [...inspectingTags];
         const currentInput = tagInput.trim();
         if (currentInput) {
-            const newTags = currentInput.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !finalTags.includes(t));
+            const newTags = currentInput
+                .split(/[,，;\s]+/)
+                .map(t => normalizeTag(t))
+                .filter(t => t !== '' && !finalTags.some(ft => normalizeTag(ft) === t));
             if (newTags.length > 0) {
                 finalTags = [...finalTags, ...newTags];
             }
         }
+        finalTags = Array.from(new Set(finalTags.map(t => normalizeTag(t)).filter(Boolean)));
 
         // Sanitize CheckPoints
         const sanitizedPoints: Record<string, any> = {};
@@ -1156,6 +1181,74 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                     </button>
                                 </div>
                             </div>
+
+                            {/* 自定義標籤一鍵快篩（預設收合，點選展開，避免標籤多時撐高手機版面） */}
+                            {(availableChecklistTags.length > 0 || selectedTagFilter) && (
+                                <div className="mt-2.5 pt-2.5 border-t border-slate-200/80">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsChecklistTagsOpen((prev) => !prev)}
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-extrabold border transition-all cursor-pointer active:scale-95 ${
+                                                    isChecklistTagsOpen || selectedTagFilter
+                                                        ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                                }`}
+                                            >
+                                                <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                                                <span>標籤快篩 ({availableChecklistTags.length})</span>
+                                                <ChevronDown
+                                                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                                                        isChecklistTagsOpen ? 'rotate-180' : ''
+                                                    }`}
+                                                />
+                                            </button>
+
+                                            {selectedTagFilter && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelectedTagFilter(null)}
+                                                    title="點擊取消此標籤篩選"
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white border border-indigo-700 shadow-xs hover:bg-indigo-700 transition-all cursor-pointer"
+                                                >
+                                                    <span>#{selectedTagFilter}</span>
+                                                    <X className="w-3 h-3" />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {isChecklistTagsOpen && (
+                                        <div className="mt-2 p-2 bg-slate-50/90 border border-slate-200/80 rounded-xl max-h-28 sm:max-h-36 overflow-y-auto flex items-center gap-1.5 flex-wrap">
+                                            {availableChecklistTags.map(({ name, count }) => {
+                                                const active = selectedTagFilter === name;
+                                                return (
+                                                    <button
+                                                        key={name}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            const next = active ? null : name;
+                                                            setSelectedTagFilter(next);
+                                                            if (next) setIsChecklistTagsOpen(false);
+                                                        }}
+                                                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border transition-all cursor-pointer active:scale-95 ${
+                                                            active
+                                                                ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs'
+                                                                : 'bg-white text-indigo-800 border-indigo-200 hover:bg-indigo-50'
+                                                        }`}
+                                                    >
+                                                        <span>#{name}</span>
+                                                        <span className={`px-1 rounded-full text-[10px] font-extrabold ${active ? 'bg-white/25 text-white' : 'bg-indigo-100 text-indigo-900'}`}>
+                                                            {count}
+                                                        </span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     )}
 
@@ -1379,11 +1472,29 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                         )}
                                                         {item.tags && item.tags.length > 0 && (
                                                             <div className="flex flex-wrap gap-1 shrink-0">
-                                                                {item.tags.map(tag => (
-                                                                    <span key={tag} className="px-2 py-0.5 bg-blue-50 text-blue-700 text-[10px] font-extrabold rounded-md border border-blue-200 leading-none">
-                                                                        #{tag}
-                                                                    </span>
-                                                                ))}
+                                                                {item.tags.map(tag => {
+                                                                    const clean = normalizeTag(tag);
+                                                                    if (!clean) return null;
+                                                                    const active = selectedTagFilter === clean;
+                                                                    return (
+                                                                        <button
+                                                                            key={tag}
+                                                                            type="button"
+                                                                            onClick={(e) => {
+                                                                                e.stopPropagation();
+                                                                                setSelectedTagFilter(prev => (prev === clean ? null : clean));
+                                                                            }}
+                                                                            title={`點擊只顯示 #${clean} 設備`}
+                                                                            className={`px-2 py-0.5 text-[10px] font-extrabold rounded-md border leading-none transition-all cursor-pointer ${
+                                                                                active
+                                                                                    ? 'bg-indigo-600 text-white border-indigo-700'
+                                                                                    : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                                                            }`}
+                                                                        >
+                                                                            #{clean}
+                                                                        </button>
+                                                                    );
+                                                                })}
                                                             </div>
                                                         )}
                                                         {isLocked && <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
@@ -1515,7 +1626,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                     key={idx}
                                                     className="inline-flex items-center px-2 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100 group/tag transition-all hover:bg-blue-100"
                                                 >
-                                                    #{tag}
+                                                    #{normalizeTag(tag)}
                                                     <button
                                                         onClick={() => setInspectingTags(prev => prev.filter((_, i) => i !== idx))}
                                                         className="ml-1.5 p-0.5 rounded-full hover:bg-blue-200 text-blue-400 hover:text-blue-600 transition-colors"
@@ -1540,7 +1651,10 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                             const val = tagInput.trim();
                                                             if (val) {
                                                                 // Support multiple tags separated by comma, space or semicolon
-                                                                const newTags = val.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !inspectingTags.includes(t));
+                                                                const newTags = val
+                                                                    .split(/[,，;\s]+/)
+                                                                    .map(t => normalizeTag(t))
+                                                                    .filter(t => t !== '' && !inspectingTags.some(ft => normalizeTag(ft) === t));
                                                                 if (newTags.length > 0) {
                                                                     setInspectingTags(prev => [...prev, ...newTags]);
                                                                 }

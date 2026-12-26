@@ -479,13 +479,40 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const nameCount = equipment.length;
     const [isHealthExpanded, setIsHealthExpanded] = useState(false);
 
+    // 彙整目前場域內所有自定義標籤（供首頁上方快速查詢框點擊 🏷️ 展開挑選）
+    const dashboardTags = React.useMemo(() => {
+        const counts = new Map<string, number>();
+        equipment.forEach((d) => {
+            (d.tags || []).forEach((t) => {
+                const clean = (t || '').replace(/^#+/, '').trim();
+                if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
+            });
+        });
+        return Array.from(counts.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    }, [equipment]);
+
     // Dynamic Inspection Progress Stats for "開始檢查" card
+    const quickSearchAllMatchesCount = React.useMemo(() => {
+        const q = searchTerm.trim().toUpperCase();
+        const cleanTagQ = q.replace(/^#+/, '');
+        if (!q || equipment.length === 0) return 0;
+        return equipment.filter(d =>
+            d.barcode?.toUpperCase().includes(q) ||
+            d.name?.toUpperCase().includes(q) ||
+            (cleanTagQ && d.tags && d.tags.some(t => t.replace(/^#+/, '').toUpperCase().includes(cleanTagQ)))
+        ).length;
+    }, [equipment, searchTerm]);
+
     const quickSearchSuggestions = React.useMemo(() => {
         const q = searchTerm.trim().toUpperCase();
+        const cleanTagQ = q.replace(/^#+/, '');
         if (!q || equipment.length === 0) return [];
         const matched = equipment.filter(d =>
             d.barcode?.toUpperCase().includes(q) ||
-            d.name?.toUpperCase().includes(q)
+            d.name?.toUpperCase().includes(q) ||
+            (cleanTagQ && d.tags && d.tags.some(t => t.replace(/^#+/, '').toUpperCase().includes(cleanTagQ)))
         );
         return matched
             .sort((a, b) => {
@@ -496,21 +523,28 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                 const bStarts = b.barcode?.toUpperCase().startsWith(q) ? 0 : 1;
                 return aStarts - bStarts;
             })
-            .slice(0, 6);
+            .slice(0, 8);
     }, [equipment, searchTerm]);
 
     const handleQuickSearchSubmit = async (rawCode: string, fromScannerModal = false) => {
         const code = rawCode.trim();
         if (!code) return;
         const upper = code.toUpperCase();
+        const cleanTagQ = upper.replace(/^#+/, '');
         setIsQuickSearchFocused(false);
 
         const definitions = equipment.length > 0
             ? equipment
             : await StorageService.getEquipmentDefinitions(user.uid, user.currentOrganizationId);
         const exactMatch = definitions.find(d => d.barcode?.toUpperCase() === upper);
+        const tagMatches = cleanTagQ
+            ? definitions.filter(d => d.tags && d.tags.some(t => t.replace(/^#+/, '').toUpperCase().includes(cleanTagQ)))
+            : [];
         const matches = definitions.filter(
-            d => d.barcode?.toUpperCase() === upper || d.name?.toUpperCase().includes(upper)
+            d =>
+                d.barcode?.toUpperCase() === upper ||
+                d.name?.toUpperCase().includes(upper) ||
+                (cleanTagQ && d.tags && d.tags.some(t => t.replace(/^#+/, '').toUpperCase().includes(cleanTagQ)))
         );
 
         if (exactMatch || matches.length === 1) {
@@ -518,6 +552,11 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             return;
         }
         if (matches.length > 1) {
+            // 若是搜尋自定義標籤命中多台設備，直接跳往「我的設備」列出所有帶該標籤的設備
+            if (tagMatches.length > 1) {
+                onMyEquipment(cleanTagQ);
+                return;
+            }
             setSearchParams({ q: code }, { replace: true });
             return;
         }
@@ -594,6 +633,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [oneOffInspectBarcode, setOneOffInspectBarcode] = useState<string | null>(null);
     const [oneOffToast, setOneOffToast] = useState<string | null>(null);
     const [isQuickSearchFocused, setIsQuickSearchFocused] = useState(false);
+    const [isQuickTagDrawerOpen, setIsQuickTagDrawerOpen] = useState(false);
+    const quickSearchContainerRef = useRef<HTMLDivElement>(null);
+    const quickSearchInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (!isQuickTagDrawerOpen && !isQuickSearchFocused) return;
+        const handleOutside = (ev: MouseEvent) => {
+            if (quickSearchContainerRef.current && !quickSearchContainerRef.current.contains(ev.target as Node)) {
+                setIsQuickTagDrawerOpen(false);
+                setIsQuickSearchFocused(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutside);
+        return () => document.removeEventListener('mousedown', handleOutside);
+    }, [isQuickTagDrawerOpen, isQuickSearchFocused]);
     const [isAddEquipmentModeOpen, setIsAddEquipmentModeOpen] = useState(false);
     // const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false); // Moved to top
     const [isMapViewInspectionOpen, setIsMapViewInspectionOpen] = useState(false);
@@ -2113,7 +2167,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                         {/* Compact Quick Search with Scanner Viewfinder & Sweep */}
                         {((!user.isGuest && (isAdmin || systemSettings?.allowInspectorQuickSearch !== false)) || (user.isGuest && systemSettings?.allowGuestQuickSearch !== false)) && (
-                            <div className="relative flex-1 min-w-0 max-w-md group">
+                            <div ref={quickSearchContainerRef} className="relative flex-1 min-w-0 max-w-md group">
                                 <style>{`
                                     @keyframes scannerSweepX {
                                         0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
@@ -2132,6 +2186,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     <Search className="h-4 w-4 text-slate-400 group-focus-within:text-cyan-600 transition-colors" />
                                 </div>
                                 <input
+                                    ref={quickSearchInputRef}
                                     type="text"
                                     className="block w-full pl-9 pr-28 py-2 border border-slate-200/90 bg-white/95 rounded-lg text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/50 focus:border-cyan-400 text-base sm:text-sm font-medium transition-all shadow-sm uppercase"
                                     placeholder={t('quickSearchPlaceholder')}
@@ -2140,8 +2195,14 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     onFocus={() => setIsQuickSearchFocused(true)}
                                     onBlur={() => setTimeout(() => setIsQuickSearchFocused(false), 180)}
                                     onChange={(e) => {
-                                        setSearchTerm(e.target.value.toUpperCase());
+                                        const val = e.target.value.toUpperCase();
+                                        setSearchTerm(val);
                                         setIsQuickSearchFocused(true);
+                                        if (val.trim() === '#') {
+                                            setIsQuickTagDrawerOpen(true);
+                                        } else if (val.trim().length > 1) {
+                                            setIsQuickTagDrawerOpen(false);
+                                        }
                                     }}
                                     onKeyDown={(e) => {
                                         if (e.key === 'Enter' && searchTerm.trim()) {
@@ -2159,12 +2220,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 </div>
 
                                 <div className="absolute inset-y-0 right-0 pr-1.5 flex items-center gap-1 z-20">
-                                    {searchTerm.trim() && (
+                                    {searchTerm.trim() ? (
                                         <>
                                             <button
                                                 type="button"
                                                 onMouseDown={(e) => e.preventDefault()}
-                                                onClick={() => setSearchTerm('')}
+                                                onClick={() => {
+                                                    setSearchTerm('');
+                                                    setIsQuickTagDrawerOpen(false);
+                                                }}
                                                 title="清除"
                                                 className="p-1 text-slate-400 hover:text-slate-600 rounded transition-colors"
                                             >
@@ -2174,12 +2238,28 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                 type="button"
                                                 onMouseDown={(e) => e.preventDefault()}
                                                 onClick={() => handleQuickSearchSubmit(searchTerm)}
-                                                title="查詢設備快查卡"
+                                                title="查詢設備或標籤"
                                                 className="px-2 py-1 bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold rounded-md transition-colors shadow-sm"
                                             >
                                                 查詢
                                             </button>
                                         </>
+                                    ) : (
+                                        dashboardTags.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => setIsQuickTagDrawerOpen((prev) => !prev)}
+                                                title={`依自定義標籤快速查詢 (${dashboardTags.length})`}
+                                                className={`p-1.5 rounded-md border transition-colors cursor-pointer ${
+                                                    isQuickTagDrawerOpen
+                                                        ? 'bg-teal-600 text-white border-teal-700 shadow-xs'
+                                                        : 'bg-teal-50 hover:bg-teal-100 text-teal-700 border-teal-200'
+                                                }`}
+                                            >
+                                                <Tag className="h-3.5 w-3.5" />
+                                            </button>
+                                        )
                                     )}
                                     <button
                                         type="button"
@@ -2197,40 +2277,118 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                     </button>
                                 </div>
 
+                                {/* 標籤抽屜：點擊搜尋框右側 🏷️ 或輸入 # 時展開本場域所有自定義標籤 */}
+                                {isQuickTagDrawerOpen && dashboardTags.length > 0 && (
+                                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white text-slate-800 border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
+                                        <div className="px-3 py-2 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+                                            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-700">
+                                                <Tag className="w-3.5 h-3.5 text-teal-600" />
+                                                點選本場域標籤快速查詢 ({dashboardTags.length})
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onMouseDown={(e) => e.preventDefault()}
+                                                onClick={() => setIsQuickTagDrawerOpen(false)}
+                                                className="p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                                            >
+                                                <X className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+                                        <div className="p-2.5 max-h-48 overflow-y-auto flex items-center gap-1.5 flex-wrap">
+                                            {dashboardTags.map(({ name, count }) => (
+                                                <button
+                                                    key={name}
+                                                    type="button"
+                                                    onMouseDown={(e) => e.preventDefault()}
+                                                    onClick={() => {
+                                                        setSearchTerm(`#${name.toUpperCase()}`);
+                                                        setIsQuickTagDrawerOpen(false);
+                                                        setIsQuickSearchFocused(true);
+                                                        quickSearchInputRef.current?.focus();
+                                                    }}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-teal-50 hover:bg-teal-600 text-teal-800 hover:text-white border border-teal-200 hover:border-teal-700 transition-colors cursor-pointer"
+                                                >
+                                                    <span>#{name}</span>
+                                                    <span className="text-[10px] opacity-80">({count})</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* 即時快查下拉選單 */}
-                                {isQuickSearchFocused && searchTerm.trim() && (
-                                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
+                                {!isQuickTagDrawerOpen && isQuickSearchFocused && searchTerm.trim() && searchTerm.trim() !== '#' && (
+                                    <div className="absolute left-0 right-0 top-full mt-1.5 bg-white text-slate-800 border border-slate-200 rounded-xl shadow-xl overflow-hidden z-50">
                                         {quickSearchSuggestions.length > 0 ? (
-                                            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                                                {quickSearchSuggestions.map((eq) => (
+                                            <>
+                                                <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                                                    {quickSearchSuggestions.map((eq) => (
+                                                        <button
+                                                            key={eq.id}
+                                                            type="button"
+                                                            onMouseDown={(e) => e.preventDefault()}
+                                                            onClick={() => {
+                                                                setIsQuickSearchFocused(false);
+                                                                setPassportEquipment(eq);
+                                                            }}
+                                                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-cyan-50 transition-colors"
+                                                        >
+                                                            <div className="min-w-0 flex items-center gap-2.5">
+                                                                <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-xs font-bold shrink-0">
+                                                                    {eq.barcode || 'NO-ID'}
+                                                                </span>
+                                                                <div className="min-w-0">
+                                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                                        <span className="text-sm font-bold text-slate-800 truncate">{eq.name}</span>
+                                                                        {eq.tags && eq.tags.map((tg) => {
+                                                                            const clean = (tg || '').replace(/^#+/, '').trim();
+                                                                            return clean ? (
+                                                                                <span key={tg} className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-extrabold leading-none">
+                                                                                    #{clean}
+                                                                                </span>
+                                                                            ) : null;
+                                                                        })}
+                                                                    </div>
+                                                                    <div className="text-xs text-slate-400 truncate">
+                                                                        {[eq.siteName, eq.buildingName].filter(Boolean).join(' / ')}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                            <span className="text-xs font-semibold text-cyan-600 shrink-0">開啟快查卡 →</span>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                {quickSearchAllMatchesCount > 1 && !user.isGuest && (
                                                     <button
-                                                        key={eq.id}
                                                         type="button"
                                                         onMouseDown={(e) => e.preventDefault()}
                                                         onClick={() => {
                                                             setIsQuickSearchFocused(false);
-                                                            setPassportEquipment(eq);
+                                                            onMyEquipment(searchTerm.trim().replace(/^#+/, ''));
                                                         }}
-                                                        className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-cyan-50 transition-colors"
+                                                        className="w-full px-3 py-2 bg-slate-50 hover:bg-teal-50 border-t border-slate-200 text-xs font-extrabold text-teal-700 flex items-center justify-center gap-1 transition-colors cursor-pointer"
                                                     >
-                                                        <div className="min-w-0 flex items-center gap-2.5">
-                                                            <span className="px-2 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-xs font-bold shrink-0">
-                                                                {eq.barcode || 'NO-ID'}
-                                                            </span>
-                                                            <div className="min-w-0">
-                                                                <div className="text-sm font-bold text-slate-800 truncate">{eq.name}</div>
-                                                                <div className="text-xs text-slate-400 truncate">
-                                                                    {[eq.siteName, eq.buildingName].filter(Boolean).join(' / ')}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                        <span className="text-xs font-semibold text-cyan-600 shrink-0">開啟快查卡 →</span>
+                                                        <span>在「我的設備」列出全部 {quickSearchAllMatchesCount} 筆符合結果 →</span>
                                                     </button>
-                                                ))}
-                                            </div>
+                                                )}
+                                            </>
                                         ) : (
-                                            <div className="px-3 py-2.5 text-xs text-slate-400 text-center">
-                                                找不到符合「{searchTerm.trim()}」的設備
+                                            <div className="px-3 py-2.5 text-xs text-slate-500 text-center space-y-1.5">
+                                                <div>此場域找不到符合「{searchTerm.trim()}」的設備或標籤</div>
+                                                {dashboardTags.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => {
+                                                            setSearchTerm('');
+                                                            setIsQuickTagDrawerOpen(true);
+                                                        }}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 font-bold cursor-pointer"
+                                                    >
+                                                        <Tag className="w-3 h-3" />
+                                                        查看本場域現有 {dashboardTags.length} 個標籤
+                                                    </button>
+                                                )}
                                             </div>
                                         )}
                                     </div>

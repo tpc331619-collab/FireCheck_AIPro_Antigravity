@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Building2, MapPin, QrCode, Calendar, Search, X, Database, Edit2, Copy, Trash2, Download, CheckCircle, AlertCircle, Image, Globe, CalendarClock, ChevronDown, Box, Printer } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ArrowLeft, Building2, MapPin, QrCode, Calendar, Search, X, Database, Edit2, Copy, Trash2, Download, CheckCircle, AlertCircle, Image, Globe, CalendarClock, ChevronDown, Box, Printer, Tag } from 'lucide-react';
 import BarcodePrintModal from './BarcodePrintModal';
 import EquipmentPassportModal from './EquipmentPassportModal';
 import { EquipmentDefinition, UserProfile, LightSettings, SystemSettings } from '../types';
@@ -59,8 +59,12 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
   const batchDeleteMutation = useBatchDeleteEquipment(user);
 
 
-  // Search State
+  // Search & Tag Quick-Filter State
   const [searchQuery, setSearchQuery] = useState(initialQuery || '');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [isTagDrawerOpen, setIsTagDrawerOpen] = useState(false);
+
+  const normalizeTag = (raw: string) => (raw || '').replace(/^#+/, '').trim();
 
   // 基礎清單數據
   const [sites, setSites] = useState<string[]>([]);
@@ -70,6 +74,30 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
   // New Equipment Name Filter State
   const [equipmentNames, setEquipmentNames] = useState<string[]>([]);
   const [selectedEquipmentName, setSelectedEquipmentName] = useState<string>('');
+
+  // 自動彙整目前範圍內所有自定義標籤與數量，供一鍵點擊快篩
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    const pool = selectedSite
+      ? allEquipment.filter(
+          (e) =>
+            e.siteName === selectedSite &&
+            (!selectedBuilding || e.buildingName === selectedBuilding) &&
+            (!selectedEquipmentName || e.name === selectedEquipmentName)
+        )
+      : allEquipment;
+
+    pool.forEach((e) => {
+      (e.tags || []).forEach((t) => {
+        const clean = normalizeTag(t);
+        if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
+      });
+    });
+
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [allEquipment, selectedSite, selectedBuilding, selectedEquipmentName]);
 
   // UI State for QR Popup
   const [viewQr, setViewQr] = useState<{ url: string, name: string, barcode: string, buildingName?: string, siteName?: string } | null>(null);
@@ -207,33 +235,42 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
 
   // 當篩選條件或總表改變時，計算過濾後的列表
   useEffect(() => {
-    // Safety check: ensure searchQuery is a string
     const queryStr = typeof searchQuery === 'string' ? searchQuery : '';
+    const hasQuery = Boolean(queryStr.trim());
+    const cleanQuery = queryStr.toLowerCase().trim().replace(/^#+/, '');
 
-    if (queryStr.trim()) {
-      const query = queryStr.toLowerCase().trim();
-      const filtered = allEquipment.filter(e =>
-        e.barcode.toLowerCase().includes(query) ||
-        e.name.toLowerCase().includes(query) ||
-        (e.tags && e.tags.some(tag => tag.toLowerCase().includes(query)))
+    let base: EquipmentDefinition[] = [];
+    if (hasQuery) {
+      const rawLower = queryStr.toLowerCase().trim();
+      base = allEquipment.filter(
+        (e) =>
+          e.barcode.toLowerCase().includes(rawLower) ||
+          e.name.toLowerCase().includes(rawLower) ||
+          (cleanQuery &&
+            e.tags &&
+            e.tags.some((tag) => normalizeTag(tag).toLowerCase().includes(cleanQuery)))
       );
-      setFilteredEquipment(filtered);
     } else if (selectedSite) {
-      const filtered = allEquipment.filter(
-        e => e.siteName === selectedSite &&
+      base = allEquipment.filter(
+        (e) =>
+          e.siteName === selectedSite &&
           (!selectedBuilding || e.buildingName === selectedBuilding) &&
           (!selectedEquipmentName || e.name === selectedEquipmentName)
       );
-      setFilteredEquipment(filtered);
-    } else {
-      setFilteredEquipment([]);
+    } else if (selectedTag) {
+      // 未選場所時直接點選標籤快篩，可跨全場區一鍵列出所有帶該標籤的設備
+      base = allEquipment;
     }
 
-    // Sort by createdAt descending (newest first)
-    if (queryStr.trim() || selectedSite) {
-      setFilteredEquipment(prev => [...prev].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)));
+    if (selectedTag) {
+      base = base.filter(
+        (e) => e.tags && e.tags.some((tag) => normalizeTag(tag) === selectedTag)
+      );
     }
-  }, [selectedSite, selectedBuilding, selectedEquipmentName, allEquipment, searchQuery]);
+
+    base = [...base].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    setFilteredEquipment(base);
+  }, [selectedSite, selectedBuilding, selectedEquipmentName, allEquipment, searchQuery, selectedTag]);
 
 
   const handleShowQr = async (e: React.MouseEvent, item: EquipmentDefinition) => {
@@ -497,6 +534,76 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
                     </select>
                   </div>
                 </div>
+
+                {/* 自定義標籤一鍵快篩（預設收合，點選展開，避免標籤多時影響手機排版） */}
+                {(availableTags.length > 0 || selectedTag) && (
+                  <div className="mt-3.5 pt-3 border-t border-slate-200/80">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setIsTagDrawerOpen((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer active:scale-95 ${
+                          isTagDrawerOpen || selectedTag
+                            ? 'bg-teal-50 text-teal-800 border-teal-200'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5 text-teal-600" />
+                        <span>標籤快篩 ({availableTags.length})</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            isTagDrawerOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {selectedTag && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedTag(null)}
+                          title="點擊清除此標籤篩選"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-teal-600 text-white border border-teal-700 shadow-sm hover:bg-teal-700 transition-all cursor-pointer"
+                        >
+                          <span>#{selectedTag}</span>
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    {isTagDrawerOpen && (
+                      <div className="mt-2.5 p-2.5 bg-slate-50/90 border border-slate-200/80 rounded-xl max-h-28 sm:max-h-36 overflow-y-auto flex items-center gap-1.5 flex-wrap">
+                        {availableTags.map(({ name, count }) => {
+                          const active = selectedTag === name;
+                          return (
+                            <button
+                              key={name}
+                              type="button"
+                              onClick={() => {
+                                const next = active ? null : name;
+                                setSelectedTag(next);
+                                if (next) setIsTagDrawerOpen(false);
+                              }}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer active:scale-95 ${
+                                active
+                                  ? 'bg-teal-600 text-white border-teal-700 shadow-sm'
+                                  : 'bg-white text-teal-800 border-teal-200 hover:bg-teal-50'
+                              }`}
+                            >
+                              <span>#{name}</span>
+                              <span
+                                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${
+                                  active ? 'bg-white/25 text-white' : 'bg-teal-100 text-teal-900'
+                                }`}
+                              >
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Batch Select Header */}
@@ -531,7 +638,7 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
               )}
 
               {/* 設備清單 (條列式卡片) */}
-              {selectedSite || searchQuery ? (
+              {selectedSite || searchQuery || selectedTag ? (
                 <div>
                   {filteredEquipment.length === 0 ? (
                     <div className="text-center py-20 bg-white rounded-2xl shadow-sm border border-slate-200/90">
@@ -586,14 +693,32 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
                                 <span className="px-2.5 py-0.5 rounded-lg text-sm font-bold font-mono bg-slate-100 text-slate-700 border border-slate-300">
                                   {item.barcode}
                                 </span>
-                                {/* Tags Display - Now next to barcode */}
+                                {/* Tags Display - 點擊標籤可直接切換該標籤快篩，並自動去除重複 # 號 */}
                                 {item.tags && item.tags.length > 0 && (
                                   <div className="flex flex-wrap gap-1">
-                                    {item.tags.map(tag => (
-                                      <span key={tag} className="px-2 py-0.5 bg-teal-50 text-teal-700 text-xs font-bold rounded-md border border-teal-200">
-                                        #{tag}
-                                      </span>
-                                    ))}
+                                    {item.tags.map(tag => {
+                                      const clean = normalizeTag(tag);
+                                      if (!clean) return null;
+                                      const isTagActive = selectedTag === clean;
+                                      return (
+                                        <button
+                                          key={tag}
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setSelectedTag(prev => (prev === clean ? null : clean));
+                                          }}
+                                          title={`點擊篩選所有 #${clean} 設備`}
+                                          className={`px-2 py-0.5 text-xs font-bold rounded-md border transition-all cursor-pointer ${
+                                            isTagActive
+                                              ? 'bg-teal-600 text-white border-teal-700 shadow-xs'
+                                              : 'bg-teal-50 text-teal-700 border-teal-200 hover:bg-teal-100'
+                                          }`}
+                                        >
+                                          #{clean}
+                                        </button>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </div>

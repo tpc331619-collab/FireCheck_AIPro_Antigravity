@@ -11,7 +11,9 @@ import {
     Building2,
     Eye,
     Loader2,
-    List
+    List,
+    Tag,
+    ChevronDown
 } from 'lucide-react';
 import { EquipmentDefinition, EquipmentMap, EquipmentMarker, UserProfile } from '../types';
 import { StorageService } from '../services/storageService';
@@ -90,8 +92,11 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
     };
 
     // 關閉時清空查詢狀態（下次開更乾淨）
+    const [isLocatorTagsOpen, setIsLocatorTagsOpen] = useState(false);
+
     const handleClose = () => {
         setQuery('');
+        setIsLocatorTagsOpen(false);
         setLocatedEquipment(null);
         setMatches([]);
         setActiveMatchIdx(0);
@@ -102,11 +107,11 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
         onClose();
     };
 
-    // 建立「所有已在地圖標記點位之清單」，依條碼字母＋數字自然排序（A→Z, 1→10）
+    // 建立「所有已在地圖標記點位之清單」，依條碼字母＋數字自然排序（A→Z, 1→10）並附帶自定義標籤
     const mappedEntries = useMemo(() => {
         const entryMap = new Map<
             string,
-            { code: string; name: string; mapName: string; buildingName?: string }
+            { code: string; name: string; mapName: string; buildingName?: string; tags: string[] }
         >();
 
         maps.forEach((m) => {
@@ -117,11 +122,15 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
                 const eq = equipmentList.find(
                     (e) => (e.barcode || '').toUpperCase() === key || e.id.toUpperCase() === key
                 );
+                const cleanTags = (eq?.tags || [])
+                    .map((t) => (t || '').replace(/^#+/, '').trim())
+                    .filter(Boolean);
                 entryMap.set(key, {
                     code: (eq?.barcode || mk.equipmentId).toUpperCase(),
                     name: eq?.name || '已標記設備',
                     mapName: m.name,
                     buildingName: eq?.buildingName,
+                    tags: Array.from(new Set(cleanTags)),
                 });
             });
         });
@@ -131,15 +140,27 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
         );
     }, [maps, equipmentList]);
 
-    // 依輸入關鍵字即時過濾下方字母排序清單
+    const availableLocatorTags = useMemo(() => {
+        const counts = new Map<string, number>();
+        mappedEntries.forEach((item) => {
+            item.tags.forEach((t) => counts.set(t, (counts.get(t) || 0) + 1));
+        });
+        return Array.from(counts.entries())
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    }, [mappedEntries]);
+
+    // 依輸入關鍵字（含編號、名稱、圖面、自定義標籤）即時過濾下方字母排序清單
     const filteredMappedEntries = useMemo(() => {
         const q = query.trim().toUpperCase();
+        const cleanTagQ = q.replace(/^#+/, '');
         if (!q) return mappedEntries;
         return mappedEntries.filter(
             (item) =>
                 item.code.includes(q) ||
                 item.name.toUpperCase().includes(q) ||
-                item.mapName.toUpperCase().includes(q)
+                item.mapName.toUpperCase().includes(q) ||
+                (cleanTagQ && item.tags.some((t) => t.toUpperCase().includes(cleanTagQ)))
         );
     }, [query, mappedEntries]);
 
@@ -375,6 +396,65 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
                             )}
                         </div>
 
+                        {!isLoadingMaps && availableLocatorTags.length > 0 && (
+                            <div className="px-4 py-2 bg-white border-b border-slate-100 shrink-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsLocatorTagsOpen((prev) => !prev)}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold border transition-all cursor-pointer ${
+                                            isLocatorTagsOpen || query.trim().startsWith('#')
+                                                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                                : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                        }`}
+                                    >
+                                        <Tag className="w-3 h-3 text-teal-600" />
+                                        <span>標籤快篩 ({availableLocatorTags.length})</span>
+                                        <ChevronDown
+                                            className={`w-3 h-3 transition-transform duration-200 ${
+                                                isLocatorTagsOpen ? 'rotate-180' : ''
+                                            }`}
+                                        />
+                                    </button>
+                                    {query.trim().startsWith('#') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setQuery('')}
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-teal-600 text-white border border-teal-700 hover:bg-teal-700 transition-colors cursor-pointer"
+                                        >
+                                            <span>{query.trim()}</span>
+                                            <X className="w-3 h-3" />
+                                        </button>
+                                    )}
+                                </div>
+
+                                {isLocatorTagsOpen && (
+                                    <div className="mt-2 p-2 bg-slate-50/90 border border-slate-200/80 rounded-xl max-h-24 sm:max-h-32 overflow-y-auto flex items-center gap-1.5 flex-wrap">
+                                        {availableLocatorTags.map(({ name, count }) => {
+                                            const active = query.trim().replace(/^#+/, '').toUpperCase() === name.toUpperCase();
+                                            return (
+                                                <button
+                                                    key={name}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setQuery(active ? '' : `#${name}`);
+                                                        if (!active) setIsLocatorTagsOpen(false);
+                                                    }}
+                                                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition-all cursor-pointer ${
+                                                        active
+                                                            ? 'bg-teal-600 text-white border-teal-700'
+                                                            : 'bg-white text-teal-800 border-teal-200 hover:bg-teal-50'
+                                                    }`}
+                                                >
+                                                    #{name} ({count})
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         {!isLoadingMaps && (
                             <div className="max-h-[48vh] overflow-y-auto divide-y divide-slate-100">
                                 {filteredMappedEntries.length > 0 ? (
@@ -385,13 +465,21 @@ const EquipmentLocatorModal: React.FC<EquipmentLocatorModalProps> = ({
                                             onClick={() => handleSearch(item.code)}
                                             className="w-full px-4 py-2.5 text-left hover:bg-blue-50 active:bg-blue-100/70 flex items-center justify-between gap-3 transition-colors cursor-pointer group"
                                         >
-                                            <div className="flex items-center gap-2.5 min-w-0">
+                                            <div className="flex items-center gap-2 min-w-0 flex-wrap">
                                                 <span className="font-mono font-black text-xs text-blue-700 bg-blue-50 group-hover:bg-blue-600 group-hover:text-white px-2 py-0.5 rounded-md border border-blue-200 transition-colors shrink-0">
                                                     {item.code}
                                                 </span>
                                                 <span className="text-sm font-bold text-slate-800 truncate">
                                                     {item.name}
                                                 </span>
+                                                {item.tags.map((tg) => (
+                                                    <span
+                                                        key={tg}
+                                                        className="px-1.5 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-extrabold leading-none shrink-0"
+                                                    >
+                                                        #{tg}
+                                                    </span>
+                                                ))}
                                             </div>
                                             <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full shrink-0 max-w-[45%] truncate">
                                                 🗺️ {item.mapName}

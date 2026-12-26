@@ -37,7 +37,11 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
   const handleAddTag = (inputVal?: string) => {
     const val = (inputVal || tagInput).trim();
     if (val) {
-      const newTags = val.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !tags.includes(t));
+      const existingClean = new Set(tags.map(t => (t || '').replace(/^#+/, '').trim()));
+      const newTags = val
+        .split(/[,，;\s]+/)
+        .map(t => t.replace(/^#+/, '').trim())
+        .filter(t => t !== '' && !existingClean.has(t));
       if (newTags.length > 0) {
         setTags([...tags, ...newTags]);
       }
@@ -1074,7 +1078,7 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                 <div className="flex flex-wrap gap-2 p-3 bg-white border-2 border-slate-200 rounded-lg min-h-[50px] focus-within:border-teal-500 transition-colors">
                   {tags.map(tag => (
                     <span key={tag} className="flex items-center gap-1 px-2 py-1 bg-teal-50 text-teal-700 rounded-md text-sm font-bold animate-in fade-in zoom-in duration-200">
-                      #{tag}
+                      #{(tag || '').replace(/^#+/, '')}
                       <button
                         onClick={() => handleRemoveTag(tag)}
                         className="p-0.5 hover:bg-teal-100 rounded-full transition-colors"

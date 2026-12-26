@@ -568,7 +568,7 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                             </div>
                                             <div className="p-2.5 flex flex-wrap gap-1 items-center">
                                                 {(selectedRecord.tags || equipmentTagMap[selectedRecord.equipmentId] || []).map(tag => (
-                                                    <span key={tag} className="px-1.5 py-0.5 border border-slate-700 rounded text-[11px] font-bold">#{tag}</span>
+                                                    <span key={tag} className="px-1.5 py-0.5 border border-slate-700 rounded text-[11px] font-bold">#{(tag || '').replace(/^#+/, '')}</span>
                                                 ))}
                                             </div>
                                         </div>
@@ -871,7 +871,7 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                         <td className="value-cell">
                                             <div className="flex flex-wrap gap-1">
                                                 {(selectedRecord.tags || equipmentTagMap[selectedRecord.equipmentId] || []).map(tag => (
-                                                    <span key={tag} className="px-1 border border-black text-[10px] font-bold">#{tag}</span>
+                                                    <span key={tag} className="px-1 border border-black text-[10px] font-bold">#{(tag || '').replace(/^#+/, '')}</span>
                                                 ))}
                                             </div>
                                         </td>
@@ -1317,7 +1317,7 @@ const AbnormalRecheckList: React.FC<AbnormalRecheckListProps> = ({
                                                                 <div className="flex flex-wrap gap-1">
                                                                     {(record.tags || equipmentTagMap[record.equipmentId] || []).map(tag => (
                                                                         <span key={tag} className="px-1.5 py-0.5 bg-teal-50 text-teal-700 border border-teal-100 rounded text-[10px] font-bold">
-                                                                            #{tag}
+                                                                            #{(tag || '').replace(/^#+/, '')}
                                                                         </span>
                                                                     ))}
                                                                 </div>

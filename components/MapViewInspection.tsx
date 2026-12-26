@@ -80,7 +80,11 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     const handleAddTag = (inputVal?: string) => {
         const val = (inputVal || tagInput).trim();
         if (val) {
-            const newTags = val.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !inspectingTags.includes(t));
+            const existingClean = new Set(inspectingTags.map(t => (t || '').replace(/^#+/, '').trim()));
+            const newTags = val
+                .split(/[,，;\s]+/)
+                .map(t => t.replace(/^#+/, '').trim())
+                .filter(t => t !== '' && !existingClean.has(t));
             if (newTags.length > 0) {
                 setInspectingTags(prev => [...prev, ...newTags]);
             }
@@ -1172,10 +1176,14 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             }
 
             // Final tag check: Capture what is in the input box if not empty
-            let finalTags = [...inspectingTags];
+            let finalTags = inspectingTags.map(t => (t || '').replace(/^#+/, '').trim()).filter(Boolean);
             const currentTagInput = tagInput.trim();
             if (currentTagInput) {
-                const newTags = currentTagInput.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !finalTags.includes(t));
+                const existingClean = new Set(finalTags);
+                const newTags = currentTagInput
+                    .split(/[,，;\s]+/)
+                    .map(t => t.replace(/^#+/, '').trim())
+                    .filter(t => t !== '' && !existingClean.has(t));
                 if (newTags.length > 0) {
                     finalTags = [...finalTags, ...newTags];
                 }
@@ -2388,7 +2396,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                                     key={idx}
                                                     className="inline-flex items-center px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100 transition-all hover:bg-blue-100"
                                                 >
-                                                    #{tag}
+                                                    #{(tag || '').replace(/^#+/, '')}
                                                     <button
                                                         type="button"
                                                         onClick={() => setInspectingTags(prev => prev.filter((_, i) => i !== idx))}

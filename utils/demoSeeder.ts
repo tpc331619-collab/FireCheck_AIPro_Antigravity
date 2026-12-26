@@ -361,9 +361,9 @@ export async function resetDemoSandbox(
         tags?: string[];
     }> = [
         // 6 紅燈待檢查 (>30 天)
-        { id: 'demo_dn42', barcode: 'DN42', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 42, tags: ['#重點區域'] },
+        { id: 'demo_dn42', barcode: 'DN42', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 42, tags: ['重點區域'] },
         { id: 'demo_dn43', barcode: 'DN43', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 38 },
-        { id: 'demo_dn23', barcode: 'DN23', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 35, tags: ['#高風險'] },
+        { id: 'demo_dn23', barcode: 'DN23', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 35, tags: ['高風險'] },
         { id: 'demo_dn10', barcode: 'DN10', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 33 },
         { id: 'demo_dn51', barcode: 'DN51', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 36 },
         { id: 'demo_el02', barcode: 'EL02', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 34 },
@@ -436,7 +436,7 @@ export async function resetDemoSandbox(
             abnormalPhotoUrl: '/demo-photos/defect_low_pressure.jpg',
             createdAt: now - 3 * DAY,
             updatedAt: now - 3 * DAY,
-            tags: ['#重點區域'],
+            tags: ['重點區域'],
         },
         {
             userId: currentUser.uid,
@@ -454,7 +454,7 @@ export async function resetDemoSandbox(
             abnormalPhotoUrl: '/demo-photos/defect_cracked_hose.jpg',
             createdAt: now - 2 * DAY,
             updatedAt: now - 2 * DAY,
-            tags: ['#高風險'],
+            tags: ['高風險'],
         },
         {
             userId: currentUser.uid,

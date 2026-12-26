@@ -163,7 +163,8 @@ const App: React.FC = () => {
           }
 
           const check = await StorageService.verifyGuestPassToken(passToken);
-          if (!check.valid) {
+          if (check.valid === false) {
+            const failReason = 'reason' in check ? check.reason : '此訪客通行碼已失效，請索取最新通行碼。';
             localStorage.removeItem('guest_shared_orgId');
             localStorage.removeItem('guest_expiry');
             if (auth.currentUser) {
@@ -176,7 +177,7 @@ const App: React.FC = () => {
             verifyingPassRef.current = false;
             setUser(null);
             setAccessStatus('idle');
-            setGuestPassError(check.reason);
+            setGuestPassError(failReason);
             setInitializing(false);
             return;
           }
