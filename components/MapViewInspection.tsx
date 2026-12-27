@@ -92,6 +92,25 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         }
     };
 
+    // 彙整全廠區已建立的常用標籤（排除本設備已套用標籤，供點 + 新增時單手一鍵快選）
+    const suggestedOrgTags = useMemo(() => {
+        const selectedSet = new Set(inspectingTags.map((t) => (t || '').replace(/^#+/, '').trim()).filter(Boolean));
+        const counts = new Map<string, number>();
+        allEquipment.forEach((eq) => {
+            (eq.tags || []).forEach((raw) => {
+                const clean = (raw || '').replace(/^#+/, '').trim();
+                if (clean && !selectedSet.has(clean)) {
+                    counts.set(clean, (counts.get(clean) || 0) + 1);
+                }
+            });
+        });
+        const filterKey = tagInput.replace(/^#+/, '').trim().toLowerCase();
+        return Array.from(counts.entries())
+            .map(([name, count]) => ({ name, count }))
+            .filter(({ name }) => !filterKey || name.toLowerCase().includes(filterKey))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    }, [allEquipment, inspectingTags, tagInput]);
+
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [toastMsg, setToastMsg] = useState<{ text: string, type: 'success' | 'error' } | null>(null);
 
@@ -2411,31 +2430,58 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                             )}
                                         </div>
                                         {showTagInput && (
-                                            <div className="relative animate-in slide-in-from-top-2 duration-200">
-                                                <input
-                                                    type="text"
-                                                    value={tagInput}
-                                                    autoFocus
-                                                    onChange={(e) => setTagInput(e.target.value)}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            e.preventDefault();
-                                                            handleAddTag();
-                                                        }
-                                                        if (e.key === 'Escape') {
-                                                            setShowTagInput(false);
-                                                        }
-                                                    }}
-                                                    onBlur={() => {
-                                                        if (tagInput.trim()) {
-                                                            handleAddTag();
-                                                        }
-                                                    }}
-                                                    placeholder={t('addTagPlaceholder')}
-                                                    className="w-full text-sm p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-xs"
-                                                />
-                                                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
-                                                    <span className="text-[10px] font-bold text-slate-300">{t('enterToSubmit')}</span>
+                                            <div className="space-y-2 animate-in slide-in-from-top-2 duration-200">
+                                                {/* 既有標籤快選清單：列出廠區常用標籤供現場人員單手點選套用 */}
+                                                {suggestedOrgTags.length > 0 && (
+                                                    <div className="p-2 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-1.5">
+                                                        <div className="text-[11px] font-extrabold text-blue-800 flex items-center justify-between">
+                                                            <span>既有標籤快選（點選套用）</span>
+                                                            <span className="text-[10px] font-semibold text-blue-600">{suggestedOrgTags.length} 個可用</span>
+                                                        </div>
+                                                        <div className="max-h-24 overflow-y-auto flex flex-wrap gap-1.5">
+                                                            {suggestedOrgTags.map(({ name, count }) => (
+                                                                <button
+                                                                    key={name}
+                                                                    type="button"
+                                                                    onPointerDown={(e) => e.preventDefault()}
+                                                                    onMouseDown={(e) => e.preventDefault()}
+                                                                    onClick={() => handleAddTag(name)}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-white hover:bg-blue-600 text-blue-800 hover:text-white border border-blue-200 hover:border-blue-700 shadow-2xs transition-colors cursor-pointer active:scale-95"
+                                                                >
+                                                                    <span>+ #{name}</span>
+                                                                    <span className="text-[10px] opacity-75">({count})</span>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                <div className="relative">
+                                                    <input
+                                                        type="text"
+                                                        value={tagInput}
+                                                        autoFocus
+                                                        onChange={(e) => setTagInput(e.target.value)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                handleAddTag();
+                                                            }
+                                                            if (e.key === 'Escape') {
+                                                                setShowTagInput(false);
+                                                            }
+                                                        }}
+                                                        onBlur={() => {
+                                                            if (tagInput.trim()) {
+                                                                handleAddTag();
+                                                            }
+                                                        }}
+                                                        placeholder={t('addTagPlaceholder')}
+                                                        className="w-full text-sm p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-xs"
+                                                    />
+                                                    <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
+                                                        <span className="text-[10px] font-bold text-slate-300">{t('enterToSubmit')}</span>
+                                                    </div>
                                                 </div>
                                             </div>
                                         )}

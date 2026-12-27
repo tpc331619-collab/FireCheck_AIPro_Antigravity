@@ -62,6 +62,25 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
 
   const saveMutation = useSaveEquipment(user);
   const { data: existingEquipment = [] } = useEquipment(user);
+
+  // 自動彙整目前廠區已建立的所有常用標籤（依使用次數排序，排除本設備已套用者，並支援輸入即時篩選）
+  const suggestedOrgTags = useMemo(() => {
+    const selectedSet = new Set(tags.map((t) => (t || '').replace(/^#+/, '').trim()).filter(Boolean));
+    const counts = new Map<string, number>();
+    existingEquipment.forEach((eq) => {
+      (eq.tags || []).forEach((raw) => {
+        const clean = (raw || '').replace(/^#+/, '').trim();
+        if (clean && !selectedSet.has(clean)) {
+          counts.set(clean, (counts.get(clean) || 0) + 1);
+        }
+      });
+    });
+    const filterKey = tagInput.replace(/^#+/, '').trim().toLowerCase();
+    return Array.from(counts.entries())
+      .map(([name, count]) => ({ name, count }))
+      .filter(({ name }) => !filterKey || name.toLowerCase().includes(filterKey))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [existingEquipment, tags, tagInput]);
   const barcodeInputRef = useRef<HTMLInputElement | null>(null);
   const [duplicateAlert, setDuplicateAlert] = useState<{
     isOpen: boolean;
@@ -1068,20 +1087,48 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                     {t('tags')} <span className="text-xs text-slate-400 font-normal ml-2">({t('optional')})</span>
                   </label>
                   <button
+                    type="button"
                     onClick={() => setShowTagInput(!showTagInput)}
-                    className={`p-1 rounded-lg transition-all ${showTagInput ? 'bg-teal-100 text-teal-600' : 'bg-slate-100 text-slate-400 hover:text-teal-600 hover:bg-teal-50'}`}
+                    className={`p-1 rounded-lg transition-all cursor-pointer ${showTagInput ? 'bg-teal-100 text-teal-600' : 'bg-slate-100 text-slate-400 hover:text-teal-600 hover:bg-teal-50'}`}
                     title="新增標籤"
                   >
                     <Plus className={`w-4 h-4 transition-transform duration-300 ${showTagInput ? 'rotate-45' : ''}`} />
                   </button>
                 </div>
+
+                {/* 既有標籤快選清單：點擊 + 新增標籤時，於輸入框上方直接列出廠區常用標籤供單手點選套用 */}
+                {showTagInput && suggestedOrgTags.length > 0 && (
+                  <div className="p-2.5 bg-teal-50/60 border border-teal-200/80 rounded-xl space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
+                    <div className="text-[11px] font-extrabold text-teal-800 flex items-center justify-between">
+                      <span>既有標籤快選（點選直接套用）</span>
+                      <span className="text-[10px] font-semibold text-teal-600">共 {suggestedOrgTags.length} 個可用</span>
+                    </div>
+                    <div className="max-h-24 overflow-y-auto flex flex-wrap gap-1.5">
+                      {suggestedOrgTags.map(({ name, count }) => (
+                        <button
+                          key={name}
+                          type="button"
+                          onPointerDown={(e) => e.preventDefault()}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => handleAddTag(name)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-white hover:bg-teal-600 text-teal-800 hover:text-white border border-teal-200 hover:border-teal-700 shadow-2xs transition-colors cursor-pointer active:scale-95"
+                        >
+                          <span>+ #{name}</span>
+                          <span className="text-[10px] opacity-75">({count})</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-2 p-3 bg-white border-2 border-slate-200 rounded-lg min-h-[50px] focus-within:border-teal-500 transition-colors">
                   {tags.map(tag => (
                     <span key={tag} className="flex items-center gap-1 px-2 py-1 bg-teal-50 text-teal-700 rounded-md text-sm font-bold animate-in fade-in zoom-in duration-200">
                       #{(tag || '').replace(/^#+/, '')}
                       <button
+                        type="button"
                         onClick={() => handleRemoveTag(tag)}
-                        className="p-0.5 hover:bg-teal-100 rounded-full transition-colors"
+                        className="p-0.5 hover:bg-teal-100 rounded-full transition-colors cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -1109,7 +1156,6 @@ const EquipmentManager: React.FC<EquipmentManagerProps> = ({ user, initialData, 
                         if (tagInput.trim()) {
                           handleAddTag();
                         }
-                        setShowTagInput(false);
                       }}
                       placeholder={t('addTagPlaceholder')}
                       className="flex-1 bg-transparent border-none outline-none text-sm min-w-[120px] placeholder:text-slate-400 animate-in slide-in-from-left-2 duration-200"

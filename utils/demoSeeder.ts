@@ -366,11 +366,11 @@ export async function resetDemoSandbox(
         { id: 'demo_dn23', barcode: 'DN23', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 35, tags: ['高風險'] },
         { id: 'demo_dn10', barcode: 'DN10', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 33 },
         { id: 'demo_dn51', barcode: 'DN51', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 36 },
-        { id: 'demo_el02', barcode: 'EL02', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 34 },
+        { id: 'demo_el02', barcode: 'EL02', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 34, tags: ['需架鋁梯'] },
 
         // 4 黃燈可提前檢 (21~24 天)
         { id: 'demo_dn44', barcode: 'DN44', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 22 },
-        { id: 'demo_dn22', barcode: 'DN22', name: '二氧化碳滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 21 },
+        { id: 'demo_dn22', barcode: 'DN22', name: '二氧化碳滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 21, tags: ['泡沫原液室'] },
         { id: 'demo_ex01', barcode: 'EX01', name: '出口標示燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 23 },
         { id: 'demo_al01', barcode: 'AL01', name: '火警自動警報設備', category: '警報與避難', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 24 },
 

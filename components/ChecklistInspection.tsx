@@ -138,6 +138,25 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
     const [inspectingTags, setInspectingTags] = useState<string[]>([]);
     const [tagInput, setTagInput] = useState('');
     const [showTagInput, setShowTagInput] = useState(false);
+
+    // 彙整全廠區已建立的常用標籤（排除本設備已套用標籤，供點 + 新增時單手一鍵快選）
+    const suggestedOrgTags = useMemo(() => {
+        const selectedSet = new Set(inspectingTags.map((t) => normalizeTag(t)).filter(Boolean));
+        const counts = new Map<string, number>();
+        allEquipment.forEach((eq) => {
+            (eq.tags || []).forEach((raw) => {
+                const clean = normalizeTag(raw);
+                if (clean && !selectedSet.has(clean)) {
+                    counts.set(clean, (counts.get(clean) || 0) + 1);
+                }
+            });
+        });
+        const filterKey = normalizeTag(tagInput).toLowerCase();
+        return Array.from(counts.entries())
+            .map(([name, count]) => ({ name, count }))
+            .filter(({ name }) => !filterKey || name.toLowerCase().includes(filterKey))
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    }, [allEquipment, inspectingTags, tagInput]);
     const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
     const [isSavingInspection, setIsSavingInspection] = useState(false);
     const [isUploadingAbnormalPhoto, setIsUploadingAbnormalPhoto] = useState(false);
@@ -1640,17 +1659,65 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                             )}
                                         </div>
                                         {showTagInput && (
-                                            <div className="relative animate-in slide-in-from-top-2 duration-200">
-                                                <input
-                                                    type="text"
-                                                    value={tagInput}
-                                                    autoFocus
-                                                    onChange={(e) => setTagInput(e.target.value)}
-                                                    onKeyDown={(e) => {
-                                                        if (e.key === 'Enter') {
-                                                            const val = tagInput.trim();
-                                                            if (val) {
-                                                                // Support multiple tags separated by comma, space or semicolon
+                                            <div className="space-y-2 animate-in slide-in-from-top-2 duration-200">
+                                                {/* 既有標籤快選清單：列出廠區常用標籤供現場人員單手點選套用 */}
+                                                {suggestedOrgTags.length > 0 && (
+                                                    <div className="p-2 bg-blue-50/60 border border-blue-200/80 rounded-xl space-y-1.5">
+                                                        <div className="text-[11px] font-extrabold text-blue-800 flex items-center justify-between">
+                                                            <span>既有標籤快選（點選套用）</span>
+                                                            <span className="text-[10px] font-semibold text-blue-600">{suggestedOrgTags.length} 個可用</span>
+                                                        </div>
+                                                        <div className="max-h-24 overflow-y-auto flex flex-wrap gap-1.5">
+                                                            {suggestedOrgTags.map(({ name, count }) => (
+                                                                <button
+                                                                    key={name}
+                                                                    type="button"
+                                                                    onPointerDown={(e) => e.preventDefault()}
+                                                                    onMouseDown={(e) => e.preventDefault()}
+                                                                    onClick={() => {
+                                                                        setInspectingTags((prev) =>
+                                                                            prev.some((ft) => normalizeTag(ft) === name) ? prev : [...prev, name]
+                                                                        );
+                                                                        setTagInput('');
+                                                                    }}
+                                                                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-white hover:bg-blue-600 text-blue-800 hover:text-white border border-blue-200 hover:border-blue-700 shadow-2xs transition-colors cursor-pointer active:scale-95"
+                                                                >
+                                                                    <span>+ #{name}</span>
+                                                                    <span className="text-[10px] opacity-75">({count})</span>
+                                                                </button>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                <div className="relative">
+                                                    <input
+                                                        type="text"
+                                                        value={tagInput}
+                                                        autoFocus
+                                                        onChange={(e) => setTagInput(e.target.value)}
+                                                        onKeyDown={(e) => {
+                                                            if (e.key === 'Enter') {
+                                                                e.preventDefault();
+                                                                const val = tagInput.trim();
+                                                                if (val) {
+                                                                    const newTags = val
+                                                                        .split(/[,，;\s]+/)
+                                                                        .map(t => normalizeTag(t))
+                                                                        .filter(t => t !== '' && !inspectingTags.some(ft => normalizeTag(ft) === t));
+                                                                    if (newTags.length > 0) {
+                                                                        setInspectingTags(prev => [...prev, ...newTags]);
+                                                                    }
+                                                                    setTagInput('');
+                                                                }
+                                                            }
+                                                            if (e.key === 'Escape') {
+                                                                setShowTagInput(false);
+                                                            }
+                                                        }}
+                                                        onBlur={() => {
+                                                            if (tagInput.trim()) {
+                                                                const val = tagInput.trim();
                                                                 const newTags = val
                                                                     .split(/[,，;\s]+/)
                                                                     .map(t => normalizeTag(t))
@@ -1660,29 +1727,13 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                                 }
                                                                 setTagInput('');
                                                             }
-                                                        }
-                                                        if (e.key === 'Escape') {
-                                                            setShowTagInput(false);
-                                                        }
-                                                    }}
-                                                    onBlur={() => {
-                                                        if (tagInput.trim()) {
-                                                            const val = tagInput.trim();
-                                                            const newTags = val.split(/[,，;\s]+/).map(t => t.trim()).filter(t => t !== '' && !inspectingTags.includes(t));
-                                                            if (newTags.length > 0) {
-                                                                setInspectingTags(prev => [...prev, ...newTags]);
-                                                            }
-                                                            setTagInput('');
-                                                        }
-                                                        // We don't necessarily hide here if it breaks focus transitions? 
-                                                        // Actually, common UX is to hide if click outside.
-                                                        // setShowTagInput(false); // Let's try keeping it open if focused elsewhere? No, better hide.
-                                                    }}
-                                                    placeholder={t('addTagPlaceholder')}
-                                                    className="w-full text-sm p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-sm"
-                                                />
-                                                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
-                                                    <span className="text-[10px] font-bold text-slate-300 mr-1">{t('enterToSubmit')}</span>
+                                                        }}
+                                                        placeholder={t('addTagPlaceholder')}
+                                                        className="w-full text-sm p-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all shadow-sm"
+                                                    />
+                                                    <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none">
+                                                        <span className="text-[10px] font-bold text-slate-300 mr-1">{t('enterToSubmit')}</span>
+                                                    </div>
                                                 </div>
                                             </div>
                                         )}
