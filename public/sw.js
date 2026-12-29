@@ -1,4 +1,4 @@
-const CACHE_NAME = 'firecheck-cache-v3.0.9';
+const CACHE_NAME = 'firecheck-cache-v3.1.0';
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();

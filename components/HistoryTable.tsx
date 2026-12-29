@@ -208,6 +208,9 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
 
     // Helper to render date + exact HH:mm inspection time (audit trail)
     const renderDate = (dateVal: string | number) => {
+        if (typeof dateVal === 'string' && /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(dateVal.trim())) {
+            return dateVal.trim().replace(/-/g, '/');
+        }
         const date = new Date(dateVal);
         if (isNaN(date.getTime())) return '-';
         const ymd = `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;

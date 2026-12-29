@@ -3043,7 +3043,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.0.9
+                                    V 3.1.0
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className="font-medium tracking-wide">
@@ -5661,10 +5661,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                         替換時間
                                                                     </span>
                                                                     {(() => {
-                                                                        const raw = record.replacementDate || record.updatedAt;
-                                                                        const d = raw ? new Date(raw) : null;
-                                                                        if (d && !isNaN(d.getTime())) {
-                                                                            return d.toLocaleString('zh-TW', {
+                                                                        const repStr = (record.replacementDate || '').trim();
+                                                                        const updDate = record.updatedAt ? new Date(record.updatedAt) : null;
+                                                                        const validUpd = updDate && !isNaN(updDate.getTime()) ? updDate : null;
+
+                                                                        const fmtDateTime = (dt: Date) =>
+                                                                            dt.toLocaleString('zh-TW', {
                                                                                 year: 'numeric',
                                                                                 month: '2-digit',
                                                                                 day: '2-digit',
@@ -5672,8 +5674,28 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                                 minute: '2-digit',
                                                                                 hour12: false
                                                                             });
+
+                                                                        // 純日期字串 YYYY-MM-DD（HTML <input type="date">）若直接丟 new Date() 會被當成 UTC 00:00，在台灣時區永遠變成 08:00
+                                                                        if (/^\d{4}-\d{2}-\d{2}$/.test(repStr)) {
+                                                                            if (validUpd) {
+                                                                                const updYmd = `${validUpd.getFullYear()}-${String(validUpd.getMonth() + 1).padStart(2, '0')}-${String(validUpd.getDate()).padStart(2, '0')}`;
+                                                                                // 若替換日為操作當天，直接顯示實際儲存當下的精確時分（如 18:35）
+                                                                                if (updYmd === repStr) {
+                                                                                    return fmtDateTime(validUpd);
+                                                                                }
+                                                                            }
+                                                                            // 若為補登過去/未來其他日期，僅顯示該日期，不硬印假時區 08:00
+                                                                            return repStr.replace(/-/g, '/');
                                                                         }
-                                                                        return record.newStartDate.replace(/-/g, '/');
+
+                                                                        if (repStr) {
+                                                                            const parsed = new Date(repStr);
+                                                                            if (!isNaN(parsed.getTime())) return fmtDateTime(parsed);
+                                                                        }
+                                                                        if (validUpd) {
+                                                                            return fmtDateTime(validUpd);
+                                                                        }
+                                                                        return (record.newStartDate || '').replace(/-/g, '/');
                                                                     })()}
                                                                 </span>
                                                                 <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs font-bold">
