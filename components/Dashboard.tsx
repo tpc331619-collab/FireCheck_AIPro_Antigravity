@@ -668,6 +668,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     const [healthIndicators, setHealthIndicators] = useState<HealthIndicator[]>([]);
     const [editingHealthIndicator, setEditingHealthIndicator] = useState<HealthIndicator | null>(null);
+    const [openHealthCombo, setOpenHealthCombo] = useState<'building' | 'equip' | null>(null);
     const [expandedHealthIds, setExpandedHealthIds] = useState<Set<string>>(new Set());
     const healthModalContentRef = useRef<HTMLDivElement>(null);
 
@@ -687,6 +688,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         if (isHealthModalOpen) {
             setExpandedHealthIds(new Set());
             setEditingHealthIndicator(null);
+            setOpenHealthCombo(null);
         }
     }, [isHealthModalOpen]);
 
@@ -1585,6 +1587,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         });
     }, [reports, selectedMonth, dateRange.start, dateRange.end]);
 
+    // 取得單具設備實際完成點檢的精確時間戳（若該異常紀錄日後曾複檢修復，避免誤拿修復時間覆蓋原始點檢時間）
+    const resolveItemInspectionTime = React.useCallback((item: any, reportDate: any): number => {
+        const fallbackTs = typeof reportDate === 'number' ? reportDate : new Date(reportDate).getTime();
+        if (typeof item?.inspectionDate === 'number' && item.inspectionDate > 0) return item.inspectionDate;
+        if (typeof item?.timestamp === 'number' && item.timestamp > 0) return item.timestamp;
+        if (
+            typeof item?.lastUpdated === 'number' &&
+            item.lastUpdated > 0 &&
+            (!item.repairDate || item.lastUpdated !== item.repairDate)
+        ) {
+            return item.lastUpdated;
+        }
+        return fallbackTs;
+    }, []);
+
     // 同一天、同一棟別、同一設備去重（保留最後更新時間最新的一筆），防止跨報表或舊重複子集合造成同日重複列
     const dedupeSameDayHistoryRows = React.useCallback((rows: any[]) => {
         if (rows.length <= 1) return rows;
@@ -1655,7 +1672,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                     flattened.push({
                         ...item,
                         reportId: report.id,
-                        date: report.date,
+                        date: resolveItemInspectionTime(item, report.date),
                         buildingName: report.buildingName,
                         inspectorName: report.inspectorName,
                         overallStatus: report.overallStatus
@@ -1665,7 +1682,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         });
 
         return dedupeSameDayHistoryRows(flattened);
-    }, [filteredReports, searchTerm, locationFilter, keywordSearch, filterStatus, dedupeSameDayHistoryRows]);
+    }, [filteredReports, searchTerm, locationFilter, keywordSearch, filterStatus, dedupeSameDayHistoryRows, resolveItemInspectionTime]);
 
     const handleExportFiltered = async () => {
         if (!flattenedHistory || flattenedHistory.length === 0) {
@@ -1698,7 +1715,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                 allReportsFlattened.push({
                     ...item,
                     reportId: report.id,
-                    date: report.date,
+                    date: resolveItemInspectionTime(item, report.date),
                     buildingName: report.buildingName,
                     inspectorName: report.inspectorName,
                     overallStatus: report.overallStatus
@@ -1727,7 +1744,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                 allReportsFlattened.push({
                     ...item,
                     reportId: report.id,
-                    date: report.date,
+                    date: resolveItemInspectionTime(item, report.date),
                     buildingName: report.buildingName,
                     inspectorName: report.inspectorName,
                     overallStatus: report.overallStatus
@@ -3820,17 +3837,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                                             {editingHealthIndicator && (
                                                 <div className="bg-white p-5 md:p-6 rounded-3xl border border-slate-200 shadow-xl mb-4 animate-in fade-in slide-in-from-top-2 relative space-y-4">
-                                                    <datalist id="health-building-suggestions">
-                                                        {buildingSuggestions.map((b) => (
-                                                            <option key={b} value={b} />
-                                                        ))}
-                                                    </datalist>
-                                                    <datalist id="health-equip-suggestions">
-                                                        {equipNameSuggestions.map((n) => (
-                                                            <option key={n} value={n} />
-                                                        ))}
-                                                    </datalist>
-
                                                     {/* Header */}
                                                     <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                                                         <h5 className="font-bold text-slate-800 flex items-center gap-2 text-base">
@@ -3844,39 +3850,163 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
                                                     {/* 區域 1: 基本資料與效期 */}
                                                     <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-4">
-                                                        <div className="flex items-center gap-2 mb-3">
-                                                            <div className="w-2 h-2 rounded-full bg-blue-500" />
-                                                            <span className="font-bold text-slate-700 text-sm">基本資料與效期</span>
+                                                        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                                                            <div className="flex items-center gap-2">
+                                                                <div className="w-2 h-2 rounded-full bg-blue-500" />
+                                                                <span className="font-bold text-slate-700 text-sm">基本資料與效期</span>
+                                                            </div>
+                                                            <span className="text-[11px] font-semibold text-slate-400">
+                                                                場所與設備名稱皆可自由輸入或下拉快選
+                                                            </span>
                                                         </div>
 
                                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                                                            <div className="space-y-1">
+                                                            {/* 查檢場所名稱：支援自由輸入 + 下拉快選 */}
+                                                            <div className="space-y-1 relative">
                                                                 <label className="text-xs font-bold text-slate-600 flex items-center gap-1">
                                                                     <Building2 className="w-3.5 h-3.5 text-slate-400" />
                                                                     {t('buildingName')}
                                                                 </label>
-                                                                <input
-                                                                    type="text"
-                                                                    list="health-building-suggestions"
-                                                                    value={editingHealthIndicator.buildingName || ''}
-                                                                    onChange={e => setEditingHealthIndicator(prev => ({ ...prev!, buildingName: e.target.value }))}
-                                                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-bold text-slate-700 text-sm"
-                                                                    placeholder={t('enterBuildingName')}
-                                                                />
+                                                                <div className="relative">
+                                                                    <input
+                                                                        type="text"
+                                                                        autoComplete="off"
+                                                                        value={editingHealthIndicator.buildingName || ''}
+                                                                        onFocus={() => setOpenHealthCombo('building')}
+                                                                        onBlur={() => setTimeout(() => setOpenHealthCombo(prev => (prev === 'building' ? null : prev)), 160)}
+                                                                        onChange={e => {
+                                                                            setEditingHealthIndicator(prev => ({ ...prev!, buildingName: e.target.value }));
+                                                                            setOpenHealthCombo('building');
+                                                                        }}
+                                                                        className="w-full pl-3 pr-14 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-bold text-slate-700 text-sm"
+                                                                        placeholder="可自行輸入或下拉選擇"
+                                                                    />
+                                                                    <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+                                                                        {editingHealthIndicator.buildingName && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onMouseDown={e => e.preventDefault()}
+                                                                                onClick={() => setEditingHealthIndicator(prev => ({ ...prev!, buildingName: '' }))}
+                                                                                className="p-1 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                                                                                title="清除重填"
+                                                                            >
+                                                                                <X className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                        )}
+                                                                        {buildingSuggestions.length > 0 && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onMouseDown={e => e.preventDefault()}
+                                                                                onClick={() => setOpenHealthCombo(prev => (prev === 'building' ? null : 'building'))}
+                                                                                className="p-1 text-slate-400 hover:text-blue-600 rounded-md cursor-pointer"
+                                                                                title="展開既有場所快選"
+                                                                            >
+                                                                                <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${openHealthCombo === 'building' ? 'rotate-180 text-blue-600' : ''}`} />
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                {openHealthCombo === 'building' && buildingSuggestions.length > 0 && (
+                                                                    <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden z-30">
+                                                                        <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-400">
+                                                                            點選既有場所，或直接在框內輸入新名稱
+                                                                        </div>
+                                                                        <div className="max-h-40 overflow-y-auto divide-y divide-slate-50">
+                                                                            {buildingSuggestions.map((b) => (
+                                                                                <button
+                                                                                    key={b}
+                                                                                    type="button"
+                                                                                    onMouseDown={e => e.preventDefault()}
+                                                                                    onClick={() => {
+                                                                                        setEditingHealthIndicator(prev => ({ ...prev!, buildingName: b }));
+                                                                                        setOpenHealthCombo(null);
+                                                                                    }}
+                                                                                    className={`w-full px-3 py-2 text-left text-xs font-bold transition-colors cursor-pointer ${
+                                                                                        editingHealthIndicator.buildingName === b
+                                                                                            ? 'bg-blue-50 text-blue-700'
+                                                                                            : 'text-slate-700 hover:bg-slate-50'
+                                                                                    }`}
+                                                                                >
+                                                                                    {b}
+                                                                                </button>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
                                                             </div>
-                                                            <div className="space-y-1">
+
+                                                            {/* 設備名稱：支援自由輸入（如藥劑效期、校正項目）+ 下拉快選 */}
+                                                            <div className="space-y-1 relative">
                                                                 <label className="text-xs font-bold text-slate-600 flex items-center gap-1">
                                                                     <Tag className="w-3.5 h-3.5 text-slate-400" />
                                                                     {t('equipmentName')}
                                                                 </label>
-                                                                <input
-                                                                    type="text"
-                                                                    list="health-equip-suggestions"
-                                                                    value={editingHealthIndicator.equipmentName || ''}
-                                                                    onChange={e => setEditingHealthIndicator(prev => ({ ...prev!, equipmentName: e.target.value }))}
-                                                                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-bold text-slate-700 text-sm"
-                                                                    placeholder={t('enterEquipmentName')}
-                                                                />
+                                                                <div className="relative">
+                                                                    <input
+                                                                        type="text"
+                                                                        autoComplete="off"
+                                                                        value={editingHealthIndicator.equipmentName || ''}
+                                                                        onFocus={() => setOpenHealthCombo('equip')}
+                                                                        onBlur={() => setTimeout(() => setOpenHealthCombo(prev => (prev === 'equip' ? null : prev)), 160)}
+                                                                        onChange={e => {
+                                                                            setEditingHealthIndicator(prev => ({ ...prev!, equipmentName: e.target.value }));
+                                                                            setOpenHealthCombo('equip');
+                                                                        }}
+                                                                        className="w-full pl-3 pr-14 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-bold text-slate-700 text-sm"
+                                                                        placeholder="可自行輸入或下拉選擇"
+                                                                    />
+                                                                    <div className="absolute inset-y-0 right-1.5 flex items-center gap-0.5">
+                                                                        {editingHealthIndicator.equipmentName && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onMouseDown={e => e.preventDefault()}
+                                                                                onClick={() => setEditingHealthIndicator(prev => ({ ...prev!, equipmentName: '' }))}
+                                                                                className="p-1 text-slate-400 hover:text-slate-600 rounded-md cursor-pointer"
+                                                                                title="清除重填"
+                                                                            >
+                                                                                <X className="w-3.5 h-3.5" />
+                                                                            </button>
+                                                                        )}
+                                                                        {equipNameSuggestions.length > 0 && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onMouseDown={e => e.preventDefault()}
+                                                                                onClick={() => setOpenHealthCombo(prev => (prev === 'equip' ? null : 'equip'))}
+                                                                                className="p-1 text-slate-400 hover:text-blue-600 rounded-md cursor-pointer"
+                                                                                title="展開既有項目快選"
+                                                                            >
+                                                                                <ChevronDown className={`w-4 h-4 transition-transform duration-150 ${openHealthCombo === 'equip' ? 'rotate-180 text-blue-600' : ''}`} />
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                {openHealthCombo === 'equip' && equipNameSuggestions.length > 0 && (
+                                                                    <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden z-30">
+                                                                        <div className="px-2.5 py-1.5 bg-slate-50 border-b border-slate-100 text-[10px] font-bold text-slate-400">
+                                                                            點選既有設備，或直接輸入自訂項目（如：水帶耐壓測試）
+                                                                        </div>
+                                                                        <div className="max-h-40 overflow-y-auto divide-y divide-slate-50">
+                                                                            {equipNameSuggestions.map((n) => (
+                                                                                <button
+                                                                                    key={n}
+                                                                                    type="button"
+                                                                                    onMouseDown={e => e.preventDefault()}
+                                                                                    onClick={() => {
+                                                                                        setEditingHealthIndicator(prev => ({ ...prev!, equipmentName: n }));
+                                                                                        setOpenHealthCombo(null);
+                                                                                    }}
+                                                                                    className={`w-full px-3 py-2 text-left text-xs font-bold transition-colors cursor-pointer ${
+                                                                                        editingHealthIndicator.equipmentName === n
+                                                                                            ? 'bg-blue-50 text-blue-700'
+                                                                                            : 'text-slate-700 hover:bg-slate-50'
+                                                                                    }`}
+                                                                                >
+                                                                                    {n}
+                                                                                </button>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
                                                             </div>
                                                             <div className="space-y-1">
                                                                 <label className="text-xs font-bold text-slate-600 flex items-center gap-1">

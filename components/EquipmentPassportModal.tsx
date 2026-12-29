@@ -153,10 +153,18 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                 }
 
                 // Match corresponding abnormal record if any for richer details
-                const itemDate = typeof report.date === 'number' ? report.date : new Date(report.date).getTime();
+                const reportDateMs = typeof report.date === 'number' ? report.date : new Date(report.date).getTime();
+                const itemDate =
+                    item.inspectionDate ||
+                    (item as any).timestamp ||
+                    (typeof item.lastUpdated === 'number' &&
+                    item.lastUpdated > 0 &&
+                    (!item.repairDate || item.lastUpdated !== item.repairDate)
+                        ? item.lastUpdated
+                        : reportDateMs);
                 const matchedAbnormal =
                     equipAbnormalList.find(ar => Math.abs((ar.inspectionDate || 0) - itemDate) < 60000) ||
-                    equipAbnormalList.find(ar => Math.abs((ar.inspectionDate || 0) - itemDate) < 86400000 * 2);
+                    equipAbnormalList.find(ar => Math.abs((ar.inspectionDate || 0) - reportDateMs) < 86400000 * 2);
 
                 const cleanItemNotes = item.notes
                     ? item.notes.replace(/\s*\[異常複檢\s*-\s*已修復\]/g, '').trim()
@@ -498,7 +506,15 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                                                         </span>
                                                     )}
                                                     <span className="text-xs font-bold text-slate-700 font-mono">
-                                                        {new Date(entry.date).toLocaleDateString(language)}
+                                                        {(() => {
+                                                            const d = new Date(entry.date);
+                                                            if (isNaN(d.getTime())) return '-';
+                                                            const ymd = d.toLocaleDateString(language);
+                                                            const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0 || d.getSeconds() !== 0;
+                                                            if (!hasTime) return ymd;
+                                                            const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                                                            return `${ymd} ${hm}`;
+                                                        })()}
                                                     </span>
                                                 </div>
 

@@ -568,8 +568,9 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
         const inspectionItem = (todayReport?.items || []).find((i: any) => i.equipmentId === equipment.id);
 
         if (isOverridden || freqStatus === 'COMPLETED' || inspectionItem) {
-            const timeStr = inspectionItem?.timestamp
-                ? new Date(inspectionItem.timestamp).toLocaleString()
+            const savedItemTs = inspectionItem?.inspectionDate || (inspectionItem as any)?.timestamp || inspectionItem?.lastUpdated;
+            const timeStr = savedItemTs
+                ? new Date(savedItemTs).toLocaleString()
                 : overrideTime
                     ? new Date(overrideTime).toLocaleString()
                     : (equipment.lastInspectedDate ? new Date(equipment.lastInspectedDate).toLocaleString() : '已完成');
@@ -705,8 +706,9 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
             const inspectionItem = (todayReport?.items || []).find((i: any) => i.equipmentId === equipment.id);
 
             if (isOverridden || freqStatus === 'COMPLETED' || inspectionItem) {
-                const timeStr = inspectionItem?.timestamp
-                    ? new Date(inspectionItem.timestamp).toLocaleString()
+                const savedItemTs = inspectionItem?.inspectionDate || (inspectionItem as any)?.timestamp || inspectionItem?.lastUpdated;
+                const timeStr = savedItemTs
+                    ? new Date(savedItemTs).toLocaleString()
                     : overrideTime
                         ? new Date(overrideTime).toLocaleString()
                         : (equipment.lastInspectedDate ? new Date(equipment.lastInspectedDate).toLocaleString() : '已完成');
@@ -1105,6 +1107,7 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                 notes: notes || '',
                 tags: inspectingTags, // Snapshot tags
                 ...(status === InspectionStatus.Abnormal && abnormalPhotoUrl ? { abnormalPhotoUrl, photoUrl: abnormalPhotoUrl } : {}),
+                inspectionDate: now,
                 lastUpdated: now,
                 ...(forcedDueDate ? { isForced: true, forcedFromDueDate: forcedDueDate } : {})
             };

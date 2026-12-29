@@ -206,10 +206,22 @@ const HistoryTable: React.FC<HistoryTableProps> = ({
         return badge;
     };
 
-    // Helper to render date
-    const renderDate = (dateStr: string) => {
-        const date = new Date(dateStr);
-        return !isNaN(date.getTime()) ? date.toLocaleDateString('zh-TW') : '-';
+    // Helper to render date + exact HH:mm inspection time (audit trail)
+    const renderDate = (dateVal: string | number) => {
+        const date = new Date(dateVal);
+        if (isNaN(date.getTime())) return '-';
+        const ymd = `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+        const hasTime = date.getHours() !== 0 || date.getMinutes() !== 0 || date.getSeconds() !== 0;
+        if (!hasTime) return ymd;
+        const hm = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+        return (
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span>{ymd}</span>
+                <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/80">
+                    {hm}
+                </span>
+            </span>
+        );
     };
 
     const renderHeader = (key: string) => {

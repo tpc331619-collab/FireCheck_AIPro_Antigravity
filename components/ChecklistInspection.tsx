@@ -499,7 +499,10 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
 
         // Block if already completed or unnecessary
         if (freqStatus === 'COMPLETED') {
-            const timeStr = inspectionItem ? new Date(inspectionItem.timestamp || Date.now()).toLocaleString() : '未知';
+            const savedTs = inspectionItem
+                ? (inspectionItem.inspectionDate || (inspectionItem as any).timestamp || inspectionItem.lastUpdated)
+                : item.lastInspectedDate;
+            const timeStr = savedTs ? new Date(savedTs).toLocaleString() : '未知';
 
             if (isAdmin) {
                 setAlertConfig({
@@ -761,6 +764,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
             checkFrequency: inspectingItem.checkFrequency,
             checkPoints: sanitizedPoints,
             checkResults: checkResultsSnapshot,
+            inspectionDate: now,
             lastUpdated: now,
             ...(forcedDueDate ? { isForced: true, forcedFromDueDate: forcedDueDate } : {})
         };
@@ -1539,7 +1543,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                             <div className="flex items-center gap-1 shrink-0">
                                                                 <CheckCircle className="w-3.5 h-3.5 text-blue-600" />
                                                                 <span className="text-blue-700 font-bold">
-                                                                    本次已檢: {new Date(inspectionItem.timestamp || Date.now()).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                                                    本次已檢: {new Date(inspectionItem.inspectionDate || (inspectionItem as any).timestamp || inspectionItem.lastUpdated || Date.now()).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                                                                 </span>
                                                             </div>
                                                         )}

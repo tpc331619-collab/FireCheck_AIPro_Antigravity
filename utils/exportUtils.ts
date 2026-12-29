@@ -32,7 +32,12 @@ const formatStatus = (status: string) => {
 const formatDate = (timestamp: number) => {
     if (!timestamp) return '';
     const date = new Date(timestamp);
-    return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+    if (isNaN(date.getTime())) return '';
+    const ymd = `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+    const hasTime = date.getHours() !== 0 || date.getMinutes() !== 0 || date.getSeconds() !== 0;
+    if (!hasTime) return ymd;
+    const hm = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+    return `${ymd} ${hm}`;
 };
 
 export const exportToExcel = async (
@@ -53,7 +58,7 @@ export const exportToExcel = async (
     const XLSX = await import('xlsx');
     const columnMap: Record<string, { title: string; getValue: (item: ExportItem, idx: number) => any; defaultWidth: number }> = {
         index: { title: '序號', getValue: (_, idx) => idx + 1, defaultWidth: 8 },
-        date: { title: '檢查日期', getValue: (item) => formatDate(item.date), defaultWidth: 14 },
+        date: { title: '檢查時間', getValue: (item) => formatDate(item.date), defaultWidth: 19 },
         building: { title: '建築物', getValue: (item) => item.buildingName || '', defaultWidth: 18 },
         equipment: { title: '設備名稱', getValue: (item) => item.name, defaultWidth: 22 },
         barcode: { title: '條碼編號', getValue: (item) => item.barcode, defaultWidth: 16 },
