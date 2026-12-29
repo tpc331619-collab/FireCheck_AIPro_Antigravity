@@ -29,7 +29,6 @@ const GuestShareModal: React.FC<GuestShareModalProps> = ({
     const [remainingSec, setRemainingSec] = useState<number>(1800);
     const [qrDataUrl, setQrDataUrl] = useState<string>('');
     const [copied, setCopied] = useState(false);
-    const [syncingOrg, setSyncingOrg] = useState(false);
     const autoRotatingRef = useRef(false);
 
     // Resolve target org ID & name: prefer current org, fallback to systemSettings.guestOrganizationId
@@ -256,10 +255,6 @@ const GuestShareModal: React.FC<GuestShareModalProps> = ({
         img.src = qrDataUrl;
     };
 
-    const isOrgSyncedAsPublic =
-        systemSettings?.allowGuestView &&
-        (!targetOrgId || systemSettings?.guestOrganizationId === targetOrgId);
-
     return (
         <div
             className="fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
@@ -315,30 +310,6 @@ const GuestShareModal: React.FC<GuestShareModalProps> = ({
                             唯讀保護
                         </span>
                     </div>
-
-                    {/* Quick Sync Warning if current Org is not yet set as Guest Public Org */}
-                    {isAdmin && !isOrgSyncedAsPublic && onEnableGuestForCurrentOrg && (
-                        <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-3 flex items-center justify-between gap-3">
-                            <div className="text-xs text-amber-800 leading-relaxed">
-                                <span className="font-bold block">尚未將「{targetOrgName}」設為預設公開場域</span>
-                                <span className="text-[11px] text-amber-700">建議點擊右側按鈕同步開啟，確保跨裝置訪客可讀取雲端資料。</span>
-                            </div>
-                            <button
-                                onClick={async () => {
-                                    setSyncingOrg(true);
-                                    try {
-                                        await onEnableGuestForCurrentOrg();
-                                    } finally {
-                                        setSyncingOrg(false);
-                                    }
-                                }}
-                                disabled={syncingOrg}
-                                className="px-3 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl whitespace-nowrap shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
-                            >
-                                {syncingOrg ? '同步中...' : '一鍵同步開啟'}
-                            </button>
-                        </div>
-                    )}
 
                     {/* QR Code Display Card */}
                     <div className="bg-gradient-to-b from-slate-50 to-white rounded-2xl p-4 border border-slate-200/90 shadow-inner flex flex-col items-center">
