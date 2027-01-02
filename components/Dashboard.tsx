@@ -1389,9 +1389,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         }
     };
 
-    // Track pending users for Admin Notification Badge
+    // Track pending users for Admin Notification Badge（Demo 測試帳號不接收正式站外部人員申請通知）
     useEffect(() => {
-        if (!isAdmin) return;
+        const isSuperOwner = user.email?.toLowerCase() === 'b28803078@gmail.com';
+        const isDemoSession =
+            !isSuperOwner &&
+            (/^demo\d*@/i.test(user.email || '') || isDemoSandboxOrg(user.currentOrganizationId));
+        if (!isAdmin || isDemoSession) {
+            setPendingUsersCount(0);
+            return;
+        }
 
         console.log('[Dashboard] Subscribing to whitelist for pending count');
         const unsubscribe = StorageService.onWhitelistChange((entries) => {
@@ -1401,7 +1408,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         });
 
         return () => unsubscribe();
-    }, [isAdmin]);
+    }, [isAdmin, user.email, user.currentOrganizationId]);
 
 
 

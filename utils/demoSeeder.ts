@@ -283,6 +283,7 @@ export async function resetDemoSandbox(
         deleteCollectionByOrg('maps', targetOrgId),
         deleteCollectionByOrg('health', targetOrgId),
         deleteCollectionByOrg('healthHistory', targetOrgId),
+        deleteCollectionByOrg('notifications', targetOrgId),
         deleteCollectionByOrg(`reports_${currentYear}`, targetOrgId),
         deleteCollectionByOrg(`reports_${currentYear - 1}`, targetOrgId),
         deleteCollectionByOrg('reports', targetOrgId),
@@ -311,10 +312,24 @@ export async function resetDemoSandbox(
             }
         }
         keysToRemove.forEach((k) => localStorage.removeItem(k));
+
+        // 同步清除本機通知快取中屬於此 Demo 沙盒的舊測試通知紀錄
+        const localNotifKey = `notifications_${currentUser.uid}`;
+        const rawLocalNotifs = localStorage.getItem(localNotifKey);
+        if (rawLocalNotifs) {
+            const parsed = JSON.parse(rawLocalNotifs);
+            if (Array.isArray(parsed)) {
+                const kept = parsed.filter((n: any) => n?.organizationId !== targetOrgId);
+                localStorage.setItem(localNotifKey, JSON.stringify(kept));
+            }
+        }
     } catch {
         // ignore
     }
     StorageService.clearCaches();
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('notification-added'));
+    }
 
     // 寫入預設消防申報倒數（動態設為距今 45 天後，讓評審首頁一眼看到完整倒數與示範申報歷程）
     const nowTs = Date.now();
@@ -750,6 +765,7 @@ export async function cleanupAllDeviceDemoSandboxes(): Promise<{ deletedDocs: nu
         'maps',
         'health',
         'healthHistory',
+        'notifications',
         `reports_${currentYear}`,
         `reports_${currentYear - 1}`,
         'reports',
