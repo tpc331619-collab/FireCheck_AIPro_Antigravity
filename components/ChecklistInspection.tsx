@@ -274,7 +274,9 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                 if (targetEquip.buildingName) {
                     setSelectedBuilding(targetEquip.buildingName);
                 }
-            } else if (uniqueSites.length > 0) {
+            } else if (uniqueSites.length > 1) {
+                setSelectedSite('ALL_SITES');
+            } else if (uniqueSites.length === 1) {
                 setSelectedSite(uniqueSites[0]);
             }
         };
@@ -305,8 +307,10 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
     // Update Buildings based on Site
     useEffect(() => {
         if (selectedSite) {
-            const siteBuildings = allEquipment
-                .filter(e => e.siteName === selectedSite)
+            const siteBuildings = (selectedSite === 'ALL_SITES'
+                ? allEquipment
+                : allEquipment.filter(e => e.siteName === selectedSite)
+            )
                 .map(e => e.buildingName)
                 .filter(Boolean);
             const uniqueBuildings = Array.from(new Set(siteBuildings));
@@ -342,7 +346,9 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
             return;
         }
 
-        let filtered = allEquipment.filter(e => e.siteName === selectedSite);
+        let filtered = selectedSite === 'ALL_SITES'
+            ? [...allEquipment]
+            : allEquipment.filter(e => e.siteName === selectedSite);
         if (selectedBuilding && selectedBuilding !== 'ALL_BUILDINGS') {
             filtered = filtered.filter(e => e.buildingName === selectedBuilding);
         }
@@ -363,7 +369,9 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                 setLoading(true);
                 try {
                     // 1. Filter Equipment List
-                    let targetEquipment: EquipmentDefinition[] = allEquipment.filter(e => e.siteName === selectedSite);
+                    let targetEquipment: EquipmentDefinition[] = selectedSite === 'ALL_SITES'
+                        ? [...allEquipment]
+                        : allEquipment.filter(e => e.siteName === selectedSite);
 
                     if (selectedBuilding !== 'ALL_BUILDINGS') {
                         targetEquipment = targetEquipment.filter(e => e.buildingName === selectedBuilding);
@@ -630,7 +638,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
         const expectedSite = targetEquip.siteName || selectedSite;
         const expectedBuilding = targetEquip.buildingName || 'ALL_BUILDINGS';
 
-        if (selectedSite !== expectedSite) {
+        if (selectedSite !== expectedSite && selectedSite !== 'ALL_SITES') {
             setSelectedSite(expectedSite);
             return;
         }
@@ -779,7 +787,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
             });
 
             let reportTarget: InspectionReport | null = null;
-            if (selectedBuilding === 'ALL_BUILDINGS') {
+            if (selectedBuilding === 'ALL_BUILDINGS' || selectedSite === 'ALL_SITES') {
                 const itemBuilding = inspectingItem.buildingName;
                 const reports = await StorageService.getTodayReports(user.uid, user.currentOrganizationId);
                 const today = new Date();
@@ -899,7 +907,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
             setAllEquipment(prev => prev.map(e => e.id === inspectingItem.id ? { ...e, tags: finalTags, lastInspectedDate: now } : e));
             setFilteredEquipment(prev => prev.map(e => e.id === inspectingItem.id ? { ...e, tags: finalTags, lastInspectedDate: now } : e));
 
-            if (selectedBuilding === 'ALL_BUILDINGS' && currentReport) {
+            if ((selectedBuilding === 'ALL_BUILDINGS' || selectedSite === 'ALL_SITES') && currentReport) {
                 const combined = [...currentReport.items];
                 const eIdx = combined.findIndex((i: any) => i.equipmentId === inspectingItem.id);
                 if (eIdx >= 0) combined[eIdx] = { ...updatedItem, equipmentId: inspectingItem.id } as any;
@@ -979,6 +987,7 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                 className="w-full p-3 bg-slate-50 hover:bg-slate-100/70 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:border-blue-500 focus:bg-white focus:outline-none transition-colors cursor-pointer shadow-inner"
                             >
                                 <option value="">{t('pleaseSelect')}</option>
+                                {sites.length > 1 && <option value="ALL_SITES">{t('all')}</option>}
                                 {sites.map(s => <option key={s} value={s}>{s}</option>)}
                             </select>
                         </div>
@@ -1529,6 +1538,16 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                         )}
                                                     </div>
                                                     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] font-medium text-slate-600">
+                                                        {(selectedSite === 'ALL_SITES' || selectedBuilding === 'ALL_BUILDINGS') && (item.siteName || item.buildingName) && (
+                                                            <div className="flex items-center gap-1 shrink-0 text-slate-700 bg-slate-100/90 px-1.5 py-0.5 rounded border border-slate-200/80 font-bold">
+                                                                <Building2 className="w-3 h-3 text-indigo-600" />
+                                                                <span>
+                                                                    {selectedSite === 'ALL_SITES' && sites.length > 1
+                                                                        ? [item.siteName, item.buildingName].filter(Boolean).join(' · ')
+                                                                        : item.buildingName}
+                                                                </span>
+                                                            </div>
+                                                        )}
                                                         <div className="flex items-center gap-1 shrink-0">
                                                             <CalendarClock className="w-3.5 h-3.5 text-slate-500" />
                                                             <span>下次: <span className="text-slate-900 font-bold">{new Date(getNextInspectionDate(item)).toLocaleDateString()}</span></span>

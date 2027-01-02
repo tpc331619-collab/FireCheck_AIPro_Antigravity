@@ -3,7 +3,7 @@ import { X, Users, Plus, Trash2, UserMinus, Building2 } from 'lucide-react';
 import { StorageService } from '../services/storageService';
 import { Organization, OrganizationMember, OrganizationRole, UserProfile } from '../types';
 import { useLanguage } from '../contexts/LanguageContext';
-import { isSameLogicalOrg } from '../utils/demoSeeder';
+import { isSameLogicalOrg, isDemoSandboxOrg } from '../utils/demoSeeder';
 
 interface OrganizationManagerProps {
     user: UserProfile;
@@ -19,6 +19,9 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
     onOrgSwitch
 }) => {
     const { t } = useLanguage();
+    const isDemoAccount =
+        user.email?.toLowerCase() !== 'b28803078@gmail.com' &&
+        (/^demo\d*@/i.test(user.email || '') || isDemoSandboxOrg(currentOrgId));
     const [organizations, setOrganizations] = useState<Organization[]>([]);
     const [selectedOrg, setSelectedOrg] = useState<Organization | null>(null);
     const [members, setMembers] = useState<OrganizationMember[]>([]);
@@ -78,7 +81,8 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
     const loadOrganizations = async () => {
         setLoading(true);
         try {
-            const orgs = await StorageService.getUserOrganizations(user.uid, user.email);
+            const rawOrgs = await StorageService.getUserOrganizations(user.uid, user.email);
+            const orgs = isDemoAccount ? rawOrgs.filter(o => isDemoSandboxOrg(o.id)) : rawOrgs;
             setOrganizations(orgs);
 
             // Select current org or stay on personal if selectedOrg is null
@@ -100,11 +104,11 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
 
     // Auto-redirect if Personal Workspace is restricted and currently selected (null)
     useEffect(() => {
-        const canUsePersonal = permissions.role === 'admin' || permissions.allowPersonalWorkspace === true;
+        const canUsePersonal = !isDemoAccount && (permissions.role === 'admin' || permissions.allowPersonalWorkspace === true);
         if (!loading && !canUsePersonal && selectedOrg === null && organizations.length > 0) {
             setSelectedOrg(organizations[0]);
         }
-    }, [loading, permissions.role, permissions.allowPersonalWorkspace, selectedOrg, organizations]);
+    }, [loading, isDemoAccount, permissions.role, permissions.allowPersonalWorkspace, selectedOrg, organizations]);
 
     const loadMembers = async (orgId: string) => {
         try {
@@ -117,7 +121,10 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                 }
                 return m;
             }));
-            setMembers(enrichedMembers);
+            const filteredMembers = isDemoAccount
+                ? enrichedMembers.filter(m => /^demo\d*@/i.test(m.userEmail || ''))
+                : enrichedMembers;
+            setMembers(filteredMembers);
         } catch (e) {
             console.error('Failed to load members', e);
         }
@@ -260,7 +267,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                             {/* Organizations List */}
                             <div className="md:col-span-1">
                                 <div className="flex items-center justify-end mb-2">
-                                    {(permissions.role === 'admin' || permissions.allowCreateOrg === true) && (
+                                    {!isDemoAccount && (permissions.role === 'admin' || permissions.allowCreateOrg === true) && (
                                         <button
                                             onClick={() => setShowCreateForm(true)}
                                             className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
@@ -273,7 +280,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
 
                                 <div className="space-y-2">
                                     {/* Personal Workspace Option */}
-                                    {(permissions.role === 'admin' || permissions.allowPersonalWorkspace === true) && (
+                                    {!isDemoAccount && (permissions.role === 'admin' || permissions.allowPersonalWorkspace === true) && (
                                         <div
                                             className={`p-3 rounded-lg border-2 cursor-pointer transition-all ${!selectedOrg
                                                 ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
@@ -371,7 +378,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                                                         {t('switchOrganization')}
                                                     </button>
                                                 )}
-                                                {isAdmin && (
+                                                {isAdmin && !isDemoAccount && (
                                                     <button
                                                         onClick={() => handleDeleteOrg(selectedOrg.id)}
                                                         className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
@@ -392,7 +399,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                                                         {t('organizationMembers')} ({members.length})
                                                     </h4>
                                                 </div>
-                                                {isAdmin && (
+                                                {isAdmin && !isDemoAccount && (
                                                     <button
                                                         onClick={() => setShowInviteForm(true)}
                                                         className="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm flex items-center gap-2"
@@ -424,7 +431,7 @@ export const OrganizationManager: React.FC<OrganizationManagerProps> = ({
                                                                 }`}>
                                                                 {t(member.role)}
                                                             </span>
-                                                            {isAdmin && member.userId !== user.uid && (
+                                                            {isAdmin && !isDemoAccount && member.userId !== user.uid && (
                                                                 <button
                                                                     onClick={() => handleRemoveMember(member.id)}
                                                                     className="p-1.5 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors"

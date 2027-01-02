@@ -348,12 +348,22 @@ export const StorageService = {
    */
   async ensureReportsHydrated(year: number | undefined, reports: InspectionReport[]): Promise<InspectionReport[]> {
     if (!Array.isArray(reports) || reports.length === 0) return [];
-    const targetYear = year || new Date().getFullYear();
-    const collectionName = `reports_${targetYear}`;
+    const fallbackYear = year || new Date().getFullYear();
     const cloned = reports.map((r) => ({ ...r }));
     const missing = cloned.filter((r) => !Array.isArray(r.items));
     if (db && missing.length > 0) {
-      await hydrateReportsItemsCached(collectionName, missing);
+      const byYear = new Map<number, InspectionReport[]>();
+      missing.forEach((r) => {
+        const parsedYr = r.date ? new Date(r.date).getFullYear() : NaN;
+        const yr = !isNaN(parsedYr) && parsedYr > 2000 ? parsedYr : fallbackYear;
+        if (!byYear.has(yr)) byYear.set(yr, []);
+        byYear.get(yr)!.push(r);
+      });
+      await Promise.all(
+        Array.from(byYear.entries()).map(([yr, list]) =>
+          hydrateReportsItemsCached(`reports_${yr}`, list)
+        )
+      );
     }
     return cloned.map((r) =>
       Array.isArray(r.items) ? { ...r, items: dedupeInspectionItems(r.items) } : r

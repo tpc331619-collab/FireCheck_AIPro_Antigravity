@@ -365,7 +365,7 @@ export async function resetDemoSandbox(
         { id: 'demo_dn43', barcode: 'DN43', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 38 },
         { id: 'demo_dn23', barcode: 'DN23', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 35, tags: ['高風險'] },
         { id: 'demo_dn10', barcode: 'DN10', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '油品倉庫1F', daysAgo: 33 },
-        { id: 'demo_dn51', barcode: 'DN51', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 36 },
+        { id: 'demo_dn51', barcode: 'DN51', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 36, tags: ['高風險'] },
         { id: 'demo_el02', barcode: 'EL02', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 34, tags: ['需架鋁梯'] },
 
         // 4 黃燈可提前檢 (21~24 天)
@@ -380,7 +380,7 @@ export async function resetDemoSandbox(
         { id: 'demo_dn15', barcode: 'DN15', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
         { id: 'demo_dn16', barcode: 'DN16', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 3 },
         { id: 'demo_cn07', barcode: 'CN07', name: '二氧化碳滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 2 },
-        { id: 'demo_cn08', barcode: 'CN08', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 3 },
+        { id: 'demo_cn08', barcode: 'CN08', name: '緊急照明燈', category: '警報與避難', siteName: '示範儲運中心', buildingName: '主倉1F', daysAgo: 3, tags: ['需架鋁梯'] },
         { id: 'demo_dn52', barcode: 'DN52', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 1 },
         { id: 'demo_dn53', barcode: 'DN53', name: '乾粉滅火器', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 1 },
         { id: 'demo_dn54', barcode: 'DN54', name: '室內消防栓', category: '滅火設備', siteName: '示範儲運中心', buildingName: '主倉2F', daysAgo: 2 },

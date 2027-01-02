@@ -184,19 +184,47 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     // const [reports, setReports] = useState<InspectionReport[]>([]); // Removed: Handled by React Query
     // const [loading, setLoading] = useState(true); // Removed: Handled by React Query as isReportsLoading
+    const currentCalendarYear = new Date().getFullYear();
     const [searchTerm, setSearchTerm] = useState(searchParams.get('q') || '');
     const [isSearchActive, setIsSearchActive] = useState(!!searchParams.get('q'));
-    const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+    // 0 代表預設「近兩年（今年 + 去年）」跨年度合併檢視，避免每年 1 月初跨年時首頁與歷史資料瞬間歸零
+    const [selectedYear, setSelectedYear] = useState<number>(0);
     const [selectedMonth, setSelectedMonth] = useState<number | ''>('');
     const [showArchived, setShowArchived] = useState(false); // Toggle for archived reports
     const [showAbnormalRecheck, setShowAbnormalRecheck] = useState(false);
 
     // Reports Fetching (React Query — 首頁僅載入報表標頭與 stats.total，點開歷史資料或快速搜尋時才按需展開 items 子集合)
     const needReportItems = showArchived || (isSearchActive && !!searchTerm.trim());
-    const { data: reports = [], isLoading: isReportsLoading, refetch: refetchReports } = useHistoryReports(user, selectedYear, {
+    const primaryQueryYear = selectedYear === 0 ? currentCalendarYear : selectedYear;
+    const {
+        data: primaryYearReports = [],
+        isLoading: isPrimaryReportsLoading,
+        refetch: refetchPrimaryReports
+    } = useHistoryReports(user, primaryQueryYear, {
         enabled: !!user.uid,
         withItems: needReportItems
     });
+    const {
+        data: prevYearReports = [],
+        isLoading: isPrevReportsLoading,
+        refetch: refetchPrevReports
+    } = useHistoryReports(user, currentCalendarYear - 1, {
+        enabled: !!user.uid && selectedYear === 0,
+        withItems: needReportItems
+    });
+
+    const reports = React.useMemo(() => {
+        if (selectedYear !== 0) return primaryYearReports;
+        return [...primaryYearReports, ...prevYearReports].sort((a, b) => (b.date || 0) - (a.date || 0));
+    }, [selectedYear, primaryYearReports, prevYearReports]);
+
+    const isReportsLoading = isPrimaryReportsLoading || (selectedYear === 0 && isPrevReportsLoading);
+    const refetchReports = React.useCallback(async () => {
+        await Promise.all([
+            refetchPrimaryReports(),
+            ...(selectedYear === 0 ? [refetchPrevReports()] : [])
+        ]);
+    }, [refetchPrimaryReports, refetchPrevReports, selectedYear]);
 
     const totalHistoryRecordsCount = React.useMemo(() => {
         return reports.reduce((acc, r) => acc + (Array.isArray(r.items) ? r.items.length : (r.stats?.total ?? 0)), 0);
@@ -1114,8 +1142,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             const targetId = item.equipmentId || item.id;
             await StorageService.deleteInspectionItem(item.reportId, item.date, user.uid, targetId);
 
-            // Invalidate queries to refresh data
-            queryClient.invalidateQueries({ queryKey: HISTORY_KEYS.all(user.uid, user.currentOrganizationId, selectedYear) });
+            // Invalidate queries to refresh data (跨年度與單一年度快取一併更新)
+            queryClient.invalidateQueries({ queryKey: ['history', user.uid, user.currentOrganizationId || 'PERSONAL'] });
             // Also invalidate equipment overview if needed, though history table is primary concern here
             queryClient.invalidateQueries({ queryKey: ['equipment', user.uid] }); // Optional: refresh equipment if status changed
 
@@ -1690,7 +1718,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             return;
         }
         const filterParts: string[] = [];
-        if (selectedYear) filterParts.push(`${selectedYear}年`);
+        filterParts.push(selectedYear ? `${selectedYear}年` : '近兩年');
         if (selectedMonth !== '') filterParts.push(`${selectedMonth}月`);
         if (locationFilter) filterParts.push(locationFilter);
         if (keywordSearch) filterParts.push(keywordSearch);
@@ -1707,7 +1735,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     };
 
     const handleExportAll = async () => {
-        const hydratedReports = await StorageService.ensureReportsHydrated(selectedYear, reports);
+        const hydratedReports = await StorageService.ensureReportsHydrated(selectedYear || undefined, reports);
         const allReportsFlattened: any[] = [];
         hydratedReports.forEach(report => {
             if (!report.items || report.items.length === 0) return;
@@ -1729,14 +1757,14 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
         }
         const now = new Date();
         const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-        const fileName = `歷史紀錄_${selectedYear}年度全資料_共${dedupedAll.length}筆_${dateStamp}`;
+        const fileName = `歷史紀錄_${selectedYear ? `${selectedYear}年度` : '近兩年'}全資料_共${dedupedAll.length}筆_${dateStamp}`;
         const { exportToExcel } = await import('../utils/exportUtils');
         exportToExcel(dedupedAll, fileName, visibleColumns, columnOrder);
         setShowExportMenu(false);
     };
 
     const handleExportMonthly = async () => {
-        const hydratedReports = await StorageService.ensureReportsHydrated(selectedYear, reports);
+        const hydratedReports = await StorageService.ensureReportsHydrated(selectedYear || undefined, reports);
         const allReportsFlattened: any[] = [];
         hydratedReports.forEach(report => {
             if (!report.items || report.items.length === 0) return;
@@ -3073,8 +3101,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                         <select
                                             value={selectedYear}
                                             onChange={(e) => setSelectedYear(Number(e.target.value))}
-                                            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-bold text-slate-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-24"
+                                            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-700 text-sm font-bold text-slate-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-28"
                                         >
+                                            <option value={0}>近兩年</option>
                                             {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(year => (
                                                 <option key={year} value={year}>{year}年</option>
                                             ))}
@@ -3211,7 +3240,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                                         </span>
                                                                     </div>
                                                                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 pl-6">
-                                                                        {selectedYear} 年度所有巡檢資料（不限篩選）
+                                                                        {selectedYear ? `${selectedYear} 年度` : '近兩年'}所有巡檢資料（不限篩選）
                                                                     </p>
                                                                 </button>
 
@@ -5394,6 +5423,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                         <Suspense fallback={null}>
                             <AdminDashboard
                                 currentUser={{ email: user.email!, uid: user.uid }}
+                                currentOrganizationId={user.currentOrganizationId}
                                 onClose={() => {
                                     setIsAdminDashboardOpen(false);
                                     // Reset search state when returning from admin dashboard

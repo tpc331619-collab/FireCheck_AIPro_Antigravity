@@ -78,14 +78,12 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
   // 自動彙整目前範圍內所有自定義標籤與數量，供一鍵點擊快篩
   const availableTags = useMemo(() => {
     const counts = new Map<string, number>();
-    const pool = selectedSite
-      ? allEquipment.filter(
-          (e) =>
-            e.siteName === selectedSite &&
-            (!selectedBuilding || e.buildingName === selectedBuilding) &&
-            (!selectedEquipmentName || e.name === selectedEquipmentName)
-        )
-      : allEquipment;
+    const pool = allEquipment.filter(
+      (e) =>
+        (!selectedSite || selectedSite === 'ALL_SITES' || e.siteName === selectedSite) &&
+        (!selectedBuilding || e.buildingName === selectedBuilding) &&
+        (!selectedEquipmentName || e.name === selectedEquipmentName)
+    );
 
     pool.forEach((e) => {
       (e.tags || []).forEach((t) => {
@@ -191,22 +189,25 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
 
   useEffect(() => {
     if (allEquipment.length > 0) {
-      const uniqueSites = Array.from(new Set(allEquipment.map(item => item.siteName)));
+      const uniqueSites = Array.from(new Set(allEquipment.map(item => item.siteName))).filter(Boolean);
       setSites(uniqueSites);
 
       // Only set if not already set and we have data
       if (!selectedSite && uniqueSites.length > 0 && !searchQuery) {
-        onFilterChange(uniqueSites[0], null);
+        onFilterChange(uniqueSites.length > 1 ? 'ALL_SITES' : uniqueSites[0], null);
       }
     }
-  }, [allEquipment, selectedSite, onFilterChange]);
+  }, [allEquipment, selectedSite, onFilterChange, searchQuery]);
 
   // 當數據或篩選 site 改變時，更新可用建築物清單
   useEffect(() => {
     if (selectedSite) {
-      const siteBuildings = allEquipment
-        .filter(e => e.siteName === selectedSite)
-        .map(e => e.buildingName);
+      const siteBuildings = (selectedSite === 'ALL_SITES'
+        ? allEquipment
+        : allEquipment.filter(e => e.siteName === selectedSite)
+      )
+        .map(e => e.buildingName)
+        .filter(Boolean);
       setBuildings(Array.from(new Set(siteBuildings)));
     } else {
       setBuildings([]);
@@ -216,7 +217,9 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
   // Update Equipment Names based on Site/Building
   useEffect(() => {
     if (selectedSite) {
-      let filtered = allEquipment.filter(e => e.siteName === selectedSite);
+      let filtered = selectedSite === 'ALL_SITES'
+        ? [...allEquipment]
+        : allEquipment.filter(e => e.siteName === selectedSite);
       if (selectedBuilding) {
         filtered = filtered.filter(e => e.buildingName === selectedBuilding);
       }
@@ -253,7 +256,7 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
     } else if (selectedSite) {
       base = allEquipment.filter(
         (e) =>
-          e.siteName === selectedSite &&
+          (selectedSite === 'ALL_SITES' || e.siteName === selectedSite) &&
           (!selectedBuilding || e.buildingName === selectedBuilding) &&
           (!selectedEquipmentName || e.name === selectedEquipmentName)
       );
@@ -496,12 +499,12 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
                       <MapPin className="w-3.5 h-3.5 mr-1.5 text-blue-600" /> {t('selectSite')}
                     </label>
                     <select
-                      value={selectedSite || ''}
-                      onChange={(e) => onFilterChange(e.target.value || null, null)}
+                      value={selectedSite || 'ALL_SITES'}
+                      onChange={(e) => onFilterChange(e.target.value || 'ALL_SITES', null)}
                       disabled={!!searchQuery}
                       className="w-full p-3 bg-slate-50 hover:bg-slate-100/70 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 shadow-inner focus:bg-white focus:border-red-500 focus:ring-2 focus:ring-red-500/10 focus:outline-none transition-all disabled:opacity-50"
                     >
-                      <option value="">-- {t('all')} --</option>
+                      <option value="ALL_SITES">-- {t('all')} --</option>
                       {sites.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
@@ -724,6 +727,16 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
                               </div>
 
                               <div className="flex flex-wrap items-center gap-4 text-xs">
+                                {(!selectedSite || selectedSite === 'ALL_SITES' || !selectedBuilding || !!searchQuery) && (item.siteName || item.buildingName) && (
+                                  <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/90 text-slate-700 font-bold" title="所屬位置">
+                                    <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                    <span>
+                                      {(!selectedSite || selectedSite === 'ALL_SITES' || !!searchQuery) && sites.length > 1
+                                        ? [item.siteName, item.buildingName].filter(Boolean).join(' · ')
+                                        : item.buildingName}
+                                    </span>
+                                  </div>
+                                )}
                                 <div className="flex items-center text-slate-600 font-medium" title="新建日期">
                                   <Calendar className="w-3.5 h-3.5 mr-1 text-slate-500" />
                                   <span>新建: <strong className="text-slate-700">{new Date(item.createdAt || 0).toLocaleDateString(language)}</strong></span>

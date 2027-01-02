@@ -112,9 +112,14 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
     const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
 
     const currentYear = new Date().getFullYear();
-    const { data: reports = [], isLoading: isLoadingReports } = useHistoryReports(user, currentYear, {
+    const { data: reportsCur = [], isLoading: isLoadingCur } = useHistoryReports(user, currentYear, {
         enabled: isOpen && !!equipment && !!user.uid
     });
+    const { data: reportsPrev = [], isLoading: isLoadingPrev } = useHistoryReports(user, currentYear - 1, {
+        enabled: isOpen && !!equipment && !!user.uid
+    });
+    const reports = useMemo(() => [...reportsCur, ...reportsPrev], [reportsCur, reportsPrev]);
+    const isLoadingReports = isLoadingCur || isLoadingPrev;
     const { data: abnormalRecords = [], isLoading: isLoadingAbnormal } = useAbnormalRecords(user);
 
     // Aggregate & deduplicate timeline entries for this specific equipment
@@ -428,7 +433,7 @@ const EquipmentPassportModal: React.FC<EquipmentPassportModalProps> = ({
                             <span>近期巡檢與維修履歷時間軸</span>
                         </h3>
                         <span className="text-xs font-bold text-slate-500 bg-slate-200/70 px-2.5 py-0.5 rounded-full">
-                            今年共 {totalMatches} 筆紀錄
+                            近兩年共 {totalMatches} 筆紀錄
                         </span>
                     </div>
 

@@ -10,12 +10,14 @@ import {
     resetDemoSandbox,
     getOrCreateDeviceDemoOrgId,
     cleanupAllDeviceDemoSandboxes,
+    isDemoSandboxOrg,
 } from '../utils/demoSeeder';
 import { createAuthUserWithoutSignOut } from '../services/firebase';
 
 
 interface AdminDashboardProps {
     currentUser: { email: string; uid: string };
+    currentOrganizationId?: string | null;
     onClose: () => void;
 }
 
@@ -40,7 +42,14 @@ const UserAvatar = ({ photoURL, name, size = 'md' }: { photoURL?: string | null,
     );
 };
 
-const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose }) => {
+const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, currentOrganizationId, onClose }) => {
+    const isSuperOwner = currentUser.email?.toLowerCase() === 'b28803078@gmail.com';
+    const isDemoAdminSession =
+        !isSuperOwner &&
+        (/^demo\d*@/i.test(currentUser.email || '') || isDemoSandboxOrg(currentOrganizationId));
+
+    const isDemoUserEntry = (u: WhitelistEntry) =>
+        /^demo\d*@/i.test(u.email || '') || isDemoSandboxOrg(u.orgId);
     const [users, setUsers] = useState<WhitelistEntry[]>([]);
     const [organizations, setOrganizations] = useState<Organization[]>([]);
     const [loading, setLoading] = useState(true);
@@ -175,9 +184,15 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
         };
     }, []);
 
+    // Demo 管理員登入時僅顯示 Demo 示範帳號與 Demo 組織，完全隱藏正式場域（如北部儲運中心）人員與組織清單
+    const visibleUsers = isDemoAdminSession ? users.filter(isDemoUserEntry) : users;
+    const visibleOrganizations = isDemoAdminSession
+        ? organizations.filter((o) => isDemoSandboxOrg(o.id))
+        : organizations;
+
     const getStatusCount = (status: 'all' | 'pending' | 'approved' | 'blocked') => {
-        if (status === 'all') return users.length;
-        return users.filter(u => u.status === status).length;
+        if (status === 'all') return visibleUsers.length;
+        return visibleUsers.filter(u => u.status === status).length;
     };
 
     const loadData = async () => {
@@ -296,10 +311,14 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
         }
     };
 
-    const filteredUsers = users.filter(user => {
+    const filteredUsers = visibleUsers.filter(user => {
         const matchesStatus = filterStatus === 'all' || user.status === filterStatus;
         return matchesStatus;
     });
+
+    const isProtectedAccount = (u: WhitelistEntry) =>
+        isDemoAdminSession ||
+        u.email?.toLowerCase() === currentUser.email?.toLowerCase();
 
     return (
         <div
@@ -422,14 +441,16 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                             </div>
 
                             <div className="flex items-center gap-2">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowAddWhitelist(v => !v)}
-                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs active:scale-95"
-                                >
-                                    <UserPlus className="w-3.5 h-3.5" />
-                                    <span>手動新增白名單</span>
-                                </button>
+                                {!isDemoAdminSession && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAddWhitelist(v => !v)}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors shadow-2xs active:scale-95"
+                                    >
+                                        <UserPlus className="w-3.5 h-3.5" />
+                                        <span>手動新增白名單</span>
+                                    </button>
+                                )}
                                 <button
                                     onClick={loadData}
                                     className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200/90 rounded-xl text-xs font-bold text-slate-600 hover:text-blue-600 hover:border-blue-200 transition-colors shadow-2xs active:scale-95"
@@ -487,7 +508,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                     className="w-full px-3 py-2 text-xs font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500"
                                 >
                                     <option value="">不指定組織</option>
-                                    {organizations.map(org => (
+                                    {visibleOrganizations.map(org => (
                                         <option key={org.id} value={org.id}>{org.name}</option>
                                     ))}
                                 </select>
@@ -527,11 +548,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                         <h3 className="text-sm font-bold text-slate-800">{t('allowGuestView') || '允許訪客瀏覽'}</h3>
                                         <p className="text-xs text-slate-500 mt-1 leading-relaxed">{t('allowGuestViewDesc') || '啟用後，未登入的訪客可以查看公開資料。'}</p>
                                     </div>
-                                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                                    <label className={`relative inline-flex items-center shrink-0 ${isDemoAdminSession ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
                                         <input
                                             type="checkbox"
+                                            disabled={isDemoAdminSession}
                                             checked={systemSettings.allowGuestView}
-                                            onChange={(e) => handleUpdateSystemSettings('allowGuestView', e.target.checked)}
+                                            onChange={(e) => !isDemoAdminSession && handleUpdateSystemSettings('allowGuestView', e.target.checked)}
                                             className="sr-only peer"
                                         />
                                         <div className="w-11 h-6 bg-slate-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-100 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
@@ -550,11 +572,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                 <div className="relative">
                                     <select
                                         value={systemSettings.guestOrganizationId || ''}
-                                        onChange={(e) => handleUpdateGuestOrganization(e.target.value)}
-                                        className="appearance-none w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-bold text-slate-700 cursor-pointer"
+                                        disabled={isDemoAdminSession}
+                                        onChange={(e) => !isDemoAdminSession && handleUpdateGuestOrganization(e.target.value)}
+                                        className={`appearance-none w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs font-bold text-slate-700 ${isDemoAdminSession ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
                                     >
                                         <option value="">{t('selectOrganization') || '請選擇組織...'}</option>
-                                        {organizations.map(org => (
+                                        {visibleOrganizations.map(org => (
                                             <option key={org.id} value={org.id}>
                                                 {org.name}
                                             </option>
@@ -599,16 +622,18 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                             <RotateCcw className={`w-4 h-4 ${isResettingDemo ? 'animate-spin' : ''}`} />
                                             <span>{isResettingDemo ? '處理中...' : '重置本機 Demo'}</span>
                                         </button>
-                                        <button
-                                            type="button"
-                                            onClick={handleCleanupDeviceSandboxes}
-                                            disabled={isResettingDemo}
-                                            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 text-xs font-bold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50"
-                                            title="彩排結束或決審賽後，一鍵清除所有評審裝置留在雲端的測試紀錄"
-                                        >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                            <span>賽後清空所有評審紀錄</span>
-                                        </button>
+                                        {!isDemoAdminSession && (
+                                            <button
+                                                type="button"
+                                                onClick={handleCleanupDeviceSandboxes}
+                                                disabled={isResettingDemo}
+                                                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 hover:border-rose-300 text-xs font-bold rounded-lg shadow-xs transition-all active:scale-95 disabled:opacity-50"
+                                                title="彩排結束或決審賽後，一鍵清除所有評審裝置留在雲端的測試紀錄"
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                                <span>賽後清空所有評審紀錄</span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
@@ -698,7 +723,7 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                             <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5" title={user.email}>
                                                                 {user.email}
                                                             </div>
-                                                            {user.initialPassword && (
+                                                            {!isDemoAdminSession && user.initialPassword && (
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => {
@@ -744,10 +769,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
 
                                                 {/* 3. Role Switcher */}
                                                 <td className="px-2.5 py-3.5 whitespace-nowrap">
-                                                    <div className="inline-flex bg-slate-100 rounded-xl p-1 border border-slate-200/60">
+                                                    <div className={`inline-flex bg-slate-100 rounded-xl p-1 border border-slate-200/60 ${isProtectedAccount(user) ? 'opacity-75' : ''}`}>
                                                         <button
-                                                            onClick={() => handleUpdateRole(user.email, 'user')}
-                                                            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${user.role !== 'admin'
+                                                            disabled={isProtectedAccount(user)}
+                                                            onClick={() => !isProtectedAccount(user) && handleUpdateRole(user.email, 'user')}
+                                                            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${isProtectedAccount(user) ? 'cursor-not-allowed ' : ''}${user.role !== 'admin'
                                                                 ? 'bg-white text-slate-800 shadow-2xs ring-1 ring-slate-200/70'
                                                                 : 'text-slate-400 hover:text-slate-600'
                                                                 }`}
@@ -757,8 +783,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                             {t('roleMember') || '檢查員'}
                                                         </button>
                                                         <button
-                                                            onClick={() => handleUpdateRole(user.email, 'admin')}
-                                                            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${user.role === 'admin'
+                                                            disabled={isProtectedAccount(user)}
+                                                            onClick={() => !isProtectedAccount(user) && handleUpdateRole(user.email, 'admin')}
+                                                            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${isProtectedAccount(user) ? 'cursor-not-allowed ' : ''}${user.role === 'admin'
                                                                 ? 'bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-xs'
                                                                 : 'text-slate-400 hover:text-slate-600'
                                                                 }`}
@@ -775,9 +802,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                     <input
                                                         type="checkbox"
                                                         checked={user.role === 'admin' ? true : !!user.allowCreateOrg}
-                                                        disabled={user.role === 'admin'}
-                                                        onChange={(e) => handleUpdatePermission(user.email, 'allowCreateOrg', e.target.checked)}
-                                                        className={`w-4 h-4 accent-blue-600 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer ${user.role === 'admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                        disabled={user.role === 'admin' || isProtectedAccount(user)}
+                                                        onChange={(e) => !isProtectedAccount(user) && handleUpdatePermission(user.email, 'allowCreateOrg', e.target.checked)}
+                                                        className={`w-4 h-4 accent-blue-600 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer ${(user.role === 'admin' || isProtectedAccount(user)) ? 'opacity-50 cursor-not-allowed' : ''}`}
                                                     />
                                                 </td>
 
@@ -786,9 +813,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                     <input
                                                         type="checkbox"
                                                         checked={user.role === 'admin' ? true : !!user.allowPersonalWorkspace}
-                                                        disabled={user.role === 'admin'}
-                                                        onChange={(e) => handleUpdatePermission(user.email, 'allowPersonalWorkspace', e.target.checked)}
-                                                        className={`w-4 h-4 accent-blue-600 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer ${user.role === 'admin' ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                        disabled={user.role === 'admin' || isProtectedAccount(user)}
+                                                        onChange={(e) => !isProtectedAccount(user) && handleUpdatePermission(user.email, 'allowPersonalWorkspace', e.target.checked)}
+                                                        className={`w-4 h-4 accent-blue-600 text-blue-600 border-slate-300 rounded focus:ring-blue-500 cursor-pointer ${(user.role === 'admin' || isProtectedAccount(user)) ? 'opacity-50 cursor-not-allowed' : ''}`}
                                                     />
                                                 </td>
 
@@ -797,11 +824,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                     <div className="relative">
                                                         <select
                                                             value={user.orgId || ''}
-                                                            onChange={(e) => handleAssignOrg(user.email, e.target.value)}
-                                                            className="appearance-none bg-slate-50 border border-slate-200 hover:border-blue-400 text-slate-700 text-xs font-bold rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 block w-full min-w-[136px] pl-3 pr-8 py-2 transition-colors cursor-pointer"
+                                                            disabled={isProtectedAccount(user)}
+                                                            onChange={(e) => !isProtectedAccount(user) && handleAssignOrg(user.email, e.target.value)}
+                                                            className={`appearance-none bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 block w-full min-w-[136px] pl-3 pr-8 py-2 transition-colors ${isProtectedAccount(user) ? 'opacity-70 cursor-not-allowed' : 'hover:border-blue-400 cursor-pointer'}`}
                                                         >
                                                             <option value="">{t('unassigned') || '(未指派)'}</option>
-                                                            {organizations.map(org => (
+                                                            {visibleOrganizations.map(org => (
                                                                 <option key={org.id} value={org.id}>
                                                                     {org.name}
                                                                 </option>
@@ -823,45 +851,55 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
 
                                                 {/* 8. Action Buttons */}
                                                 <td className="pl-2.5 pr-5 py-3.5 text-right whitespace-nowrap">
-                                                    <div className="inline-flex items-center justify-end gap-1.5">
-                                                        {user.status === 'pending' && (
-                                                            <button
-                                                                onClick={() => handleUpdateStatus(user.email, 'approved')}
-                                                                className="flex items-center justify-center w-8 h-8 bg-emerald-50 text-emerald-600 font-bold rounded-xl hover:bg-emerald-100 hover:shadow-xs transition-all border border-emerald-200 active:scale-95"
-                                                                title={t('approve') || "核准"}
-                                                            >
-                                                                <Check className="w-4 h-4" />
-                                                            </button>
-                                                        )}
-
-                                                        {user.status !== 'blocked' && (
-                                                            <button
-                                                                onClick={() => handleUpdateStatus(user.email, 'blocked')}
-                                                                className="flex items-center justify-center w-8 h-8 bg-rose-50 text-rose-600 font-bold rounded-xl hover:bg-rose-100 hover:shadow-xs transition-all border border-rose-200 active:scale-95"
-                                                                title={t('block') || "拒絕"}
-                                                            >
-                                                                <X className="w-4 h-4" />
-                                                            </button>
-                                                        )}
-
-                                                        {user.status === 'blocked' && (
-                                                            <button
-                                                                onClick={() => handleUpdateStatus(user.email, 'approved')}
-                                                                className="flex items-center justify-center w-8 h-8 bg-slate-50 text-slate-600 font-bold rounded-xl hover:bg-slate-100 hover:shadow-xs transition-all border border-slate-200 active:scale-95"
-                                                                title={t('reactivate') || "重新啟用"}
-                                                            >
-                                                                <RefreshCw className="w-3.5 h-3.5" />
-                                                            </button>
-                                                        )}
-
-                                                        <button
-                                                            onClick={() => handleDeleteUser(user.email)}
-                                                            className="flex items-center justify-center w-8 h-8 bg-slate-50 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all border border-slate-200 hover:border-red-200 active:scale-95"
-                                                            title={t('delete') || "刪除"}
+                                                    {isProtectedAccount(user) ? (
+                                                        <span
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-500 border border-slate-200/80 text-[11px] font-bold select-none"
+                                                            title={isDemoAdminSession ? '評審示範專用帳號受保護中，無法停用或刪除' : '目前登入本人帳號受保護中'}
                                                         >
-                                                            <Trash2 className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    </div>
+                                                            <ShieldCheck className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                                                            <span>{isDemoAdminSession ? '示範保護' : '本人帳號'}</span>
+                                                        </span>
+                                                    ) : (
+                                                        <div className="inline-flex items-center justify-end gap-1.5">
+                                                            {user.status === 'pending' && (
+                                                                <button
+                                                                    onClick={() => handleUpdateStatus(user.email, 'approved')}
+                                                                    className="flex items-center justify-center w-8 h-8 bg-emerald-50 text-emerald-600 font-bold rounded-xl hover:bg-emerald-100 hover:shadow-xs transition-all border border-emerald-200 active:scale-95"
+                                                                    title={t('approve') || "核准"}
+                                                                >
+                                                                    <Check className="w-4 h-4" />
+                                                                </button>
+                                                            )}
+
+                                                            {user.status !== 'blocked' && (
+                                                                <button
+                                                                    onClick={() => handleUpdateStatus(user.email, 'blocked')}
+                                                                    className="flex items-center justify-center w-8 h-8 bg-rose-50 text-rose-600 font-bold rounded-xl hover:bg-rose-100 hover:shadow-xs transition-all border border-rose-200 active:scale-95"
+                                                                    title={t('block') || "拒絕"}
+                                                                >
+                                                                    <X className="w-4 h-4" />
+                                                                </button>
+                                                            )}
+
+                                                            {user.status === 'blocked' && (
+                                                                <button
+                                                                    onClick={() => handleUpdateStatus(user.email, 'approved')}
+                                                                    className="flex items-center justify-center w-8 h-8 bg-slate-50 text-slate-600 font-bold rounded-xl hover:bg-slate-100 hover:shadow-xs transition-all border border-slate-200 active:scale-95"
+                                                                    title={t('reactivate') || "重新啟用"}
+                                                                >
+                                                                    <RefreshCw className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            )}
+
+                                                            <button
+                                                                onClick={() => handleDeleteUser(user.email)}
+                                                                className="flex items-center justify-center w-8 h-8 bg-slate-50 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all border border-slate-200 hover:border-red-200 active:scale-95"
+                                                                title={t('delete') || "刪除"}
+                                                            >
+                                                                <Trash2 className="w-3.5 h-3.5" />
+                                                            </button>
+                                                        </div>
+                                                    )}
                                                 </td>
                                             </tr>
                                         ))
@@ -913,10 +951,11 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                             <div className="grid grid-cols-1 gap-4 mb-4">
                                                 {/* Role & Permissions */}
                                                 <div className="space-y-3 p-3 bg-slate-50 rounded-lg border border-slate-100">
-                                                    <div className="flex bg-white rounded-lg p-1 border border-slate-200 w-full shadow-sm">
+                                                    <div className={`flex bg-white rounded-lg p-1 border border-slate-200 w-full shadow-sm ${isProtectedAccount(user) ? 'opacity-75' : ''}`}>
                                                         <button
-                                                            onClick={() => handleUpdateRole(user.email, 'user')}
-                                                            className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all text-center ${user.role !== 'admin'
+                                                            disabled={isProtectedAccount(user)}
+                                                            onClick={() => !isProtectedAccount(user) && handleUpdateRole(user.email, 'user')}
+                                                            className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all text-center ${isProtectedAccount(user) ? 'cursor-not-allowed ' : ''}${user.role !== 'admin'
                                                                 ? 'bg-slate-100 text-slate-800 shadow-inner'
                                                                 : 'text-slate-500 hover:text-slate-700'
                                                                 }`}
@@ -924,8 +963,9 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                             {t('roleMember') || '成員'}
                                                         </button>
                                                         <button
-                                                            onClick={() => handleUpdateRole(user.email, 'admin')}
-                                                            className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all text-center ${user.role === 'admin'
+                                                            disabled={isProtectedAccount(user)}
+                                                            onClick={() => !isProtectedAccount(user) && handleUpdateRole(user.email, 'admin')}
+                                                            className={`flex-1 py-1.5 rounded-md text-xs font-bold transition-all text-center ${isProtectedAccount(user) ? 'cursor-not-allowed ' : ''}${user.role === 'admin'
                                                                 ? 'bg-indigo-50 text-indigo-700 shadow-inner'
                                                                 : 'text-slate-500 hover:text-slate-700'
                                                                 }`}
@@ -935,22 +975,22 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                     </div>
 
                                                     <div className="flex items-center justify-between gap-2">
-                                                        <label className={`flex items-center gap-2 text-xs font-bold text-slate-700 select-none ${user.role === 'admin' ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
+                                                        <label className={`flex items-center gap-2 text-xs font-bold text-slate-700 select-none ${(user.role === 'admin' || isProtectedAccount(user)) ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
                                                             <input
                                                                 type="checkbox"
                                                                 checked={user.role === 'admin' ? true : !!user.allowCreateOrg}
-                                                                disabled={user.role === 'admin'}
-                                                                onChange={(e) => handleUpdatePermission(user.email, 'allowCreateOrg', e.target.checked)}
+                                                                disabled={user.role === 'admin' || isProtectedAccount(user)}
+                                                                onChange={(e) => !isProtectedAccount(user) && handleUpdatePermission(user.email, 'allowCreateOrg', e.target.checked)}
                                                                 className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 shadow-sm"
                                                             />
                                                             {t('allowCreateOrg') || '建立組織'}
                                                         </label>
-                                                        <label className={`flex items-center gap-2 text-xs font-bold text-slate-700 select-none ${user.role === 'admin' ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
+                                                        <label className={`flex items-center gap-2 text-xs font-bold text-slate-700 select-none ${(user.role === 'admin' || isProtectedAccount(user)) ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
                                                             <input
                                                                 type="checkbox"
                                                                 checked={user.role === 'admin' ? true : !!user.allowPersonalWorkspace}
-                                                                disabled={user.role === 'admin'}
-                                                                onChange={(e) => handleUpdatePermission(user.email, 'allowPersonalWorkspace', e.target.checked)}
+                                                                disabled={user.role === 'admin' || isProtectedAccount(user)}
+                                                                onChange={(e) => !isProtectedAccount(user) && handleUpdatePermission(user.email, 'allowPersonalWorkspace', e.target.checked)}
                                                                 className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 shadow-sm"
                                                             />
                                                             {t('allowPersonalWorkspace') || '個人空間'}
@@ -962,11 +1002,12 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
                                                 <div className="relative">
                                                     <select
                                                         value={user.orgId || ''}
-                                                        onChange={(e) => handleAssignOrg(user.email, e.target.value)}
-                                                        className="appearance-none bg-slate-50 border border-slate-200 hover:border-blue-400 text-slate-700 text-sm font-medium rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 block w-full pl-3 pr-8 py-3 transition-colors cursor-pointer"
+                                                        disabled={isProtectedAccount(user)}
+                                                        onChange={(e) => !isProtectedAccount(user) && handleAssignOrg(user.email, e.target.value)}
+                                                        className={`appearance-none bg-slate-50 border border-slate-200 text-slate-700 text-sm font-medium rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 block w-full pl-3 pr-8 py-3 transition-colors ${isProtectedAccount(user) ? 'opacity-70 cursor-not-allowed' : 'hover:border-blue-400 cursor-pointer'}`}
                                                     >
                                                         <option value="">{t('unassigned') || '(未指派)'}</option>
-                                                        {organizations.map(org => (
+                                                        {visibleOrganizations.map(org => (
                                                             <option key={org.id} value={org.id}>
                                                                 {org.name}
                                                             </option>
@@ -980,43 +1021,52 @@ const AdminDashboard: React.FC<AdminDashboardProps> = ({ currentUser, onClose })
 
                                             {/* Mobile Footer: Action Buttons */}
                                             <div className="flex gap-2 pt-3 border-t border-slate-100 mt-2">
-                                                {user.status === 'pending' && (
-                                                    <button
-                                                        onClick={() => handleUpdateStatus(user.email, 'approved')}
-                                                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-100 text-green-700 font-bold text-sm rounded-lg hover:bg-green-200 border border-green-200 active:scale-95 transition-all"
-                                                    >
-                                                        <Check className="w-4 h-4" />
-                                                        {t('approve') || '核准'}
-                                                    </button>
-                                                )}
+                                                {isProtectedAccount(user) ? (
+                                                    <div className="w-full flex items-center justify-center gap-1.5 py-2 rounded-lg bg-slate-100 text-slate-500 border border-slate-200 text-xs font-bold select-none">
+                                                        <ShieldCheck className="w-4 h-4 text-indigo-500" />
+                                                        <span>{isDemoAdminSession ? '示範保護帳號（禁止停用或刪除）' : '本人登入帳號（受保護）'}</span>
+                                                    </div>
+                                                ) : (
+                                                    <>
+                                                        {user.status === 'pending' && (
+                                                            <button
+                                                                onClick={() => handleUpdateStatus(user.email, 'approved')}
+                                                                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-green-100 text-green-700 font-bold text-sm rounded-lg hover:bg-green-200 border border-green-200 active:scale-95 transition-all"
+                                                            >
+                                                                <Check className="w-4 h-4" />
+                                                                {t('approve') || '核准'}
+                                                            </button>
+                                                        )}
 
-                                                {user.status !== 'blocked' && (
-                                                    <button
-                                                        onClick={() => handleUpdateStatus(user.email, 'blocked')}
-                                                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-50 text-red-600 font-bold text-sm rounded-lg hover:bg-red-100 border border-red-200 active:scale-95 transition-all"
-                                                    >
-                                                        <X className="w-4 h-4" />
-                                                        {t('block') || '停用'}
-                                                    </button>
-                                                )}
+                                                        {user.status !== 'blocked' && (
+                                                            <button
+                                                                onClick={() => handleUpdateStatus(user.email, 'blocked')}
+                                                                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-red-50 text-red-600 font-bold text-sm rounded-lg hover:bg-red-100 border border-red-200 active:scale-95 transition-all"
+                                                            >
+                                                                <X className="w-4 h-4" />
+                                                                {t('block') || '停用'}
+                                                            </button>
+                                                        )}
 
-                                                {user.status === 'blocked' && (
-                                                    <button
-                                                        onClick={() => handleUpdateStatus(user.email, 'approved')}
-                                                        className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-100 text-slate-600 font-bold text-sm rounded-lg hover:bg-slate-200 border border-slate-200 active:scale-95 transition-all"
-                                                    >
-                                                        <RefreshCw className="w-4 h-4" />
-                                                        {t('reactivate') || '重新啟用'}
-                                                    </button>
-                                                )}
+                                                        {user.status === 'blocked' && (
+                                                            <button
+                                                                onClick={() => handleUpdateStatus(user.email, 'approved')}
+                                                                className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-slate-100 text-slate-600 font-bold text-sm rounded-lg hover:bg-slate-200 border border-slate-200 active:scale-95 transition-all"
+                                                            >
+                                                                <RefreshCw className="w-4 h-4" />
+                                                                {t('reactivate') || '重新啟用'}
+                                                            </button>
+                                                        )}
 
-                                                <button
-                                                    onClick={() => handleDeleteUser(user.email)}
-                                                    className="flex items-center justify-center px-4 py-2.5 bg-slate-100 text-slate-500 font-bold text-sm rounded-lg hover:bg-red-100 hover:text-red-600 border border-slate-200 hover:border-red-200 active:scale-95 transition-all"
-                                                    title={t('delete') || "刪除"}
-                                                >
-                                                    <Trash2 className="w-4 h-4" />
-                                                </button>
+                                                        <button
+                                                            onClick={() => handleDeleteUser(user.email)}
+                                                            className="flex items-center justify-center px-4 py-2.5 bg-slate-100 text-slate-500 font-bold text-sm rounded-lg hover:bg-red-100 hover:text-red-600 border border-slate-200 hover:border-red-200 active:scale-95 transition-all"
+                                                            title={t('delete') || "刪除"}
+                                                        >
+                                                            <Trash2 className="w-4 h-4" />
+                                                        </button>
+                                                    </>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
