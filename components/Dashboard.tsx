@@ -264,16 +264,44 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
     const [passportEquipment, setPassportEquipment] = useState<EquipmentDefinition | null>(null);
 
     // Card Order State
+    const STANDARD_DEFAULT_CARD_ORDER: DashboardCardId[] = [
+        'startInspection',
+        'abnormalRecheck',
+        'history',
+        'myEquipment',
+        'mapEditor',
+        'addEquipment',
+        'healthIndicators',
+        'addNameList',
+        'equipmentOverview'
+    ];
     const [cardOrder, setCardOrder] = useState<DashboardCardId[]>([]);
     const [isCardOrderModalOpen, setIsCardOrderModalOpen] = useState(false);
 
-    // Load Card Order
+    // Load Card Order（Demo 沙盒模式獨立儲存在本機沙盒 key，與其他評審及正式場域完全隔離，且支援一鍵恢復示範資料重置）
     useEffect(() => {
         const loadCardOrder = async () => {
+            if (isDemoSandboxOrg(user.currentOrganizationId)) {
+                try {
+                    const raw = localStorage.getItem(`demo_card_order_${user.currentOrganizationId}`);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed) && parsed.length > 0) {
+                            setCardOrder(parsed);
+                            return;
+                        }
+                    }
+                } catch {
+                    // ignore
+                }
+                setCardOrder(STANDARD_DEFAULT_CARD_ORDER);
+                return;
+            }
+
             // 如果檢查員有權限,優先使用個人化順序
             if (!isAdmin && systemSettingsFromProps?.allowInspectorCustomizeCardOrder) {
                 const personalOrder = await StorageService.getUserCardOrder(user.uid);
-                if (personalOrder) {
+                if (personalOrder && personalOrder.length > 0) {
                     setCardOrder(personalOrder);
                     return;
                 }
@@ -283,32 +311,26 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
             if (systemSettingsFromProps?.defaultCardOrder && systemSettingsFromProps.defaultCardOrder.length > 0) {
                 setCardOrder(systemSettingsFromProps.defaultCardOrder);
             } else {
-                // 預設順序
-                setCardOrder([
-                    'startInspection',
-                    'abnormalRecheck',
-                    'history',
-                    'myEquipment',
-                    'mapEditor',
-                    'addEquipment',
-                    'healthIndicators',
-                    'addNameList',
-                    'equipmentOverview'
-                ]);
+                setCardOrder(STANDARD_DEFAULT_CARD_ORDER);
             }
         };
         loadCardOrder();
-    }, [systemSettingsFromProps, user.uid, isAdmin]);
+    }, [systemSettingsFromProps, user.uid, user.currentOrganizationId, isAdmin]);
 
     const handleSaveCardOrder = async (newOrder: DashboardCardId[]) => {
+        if (isDemoSandboxOrg(user.currentOrganizationId)) {
+            localStorage.setItem(`demo_card_order_${user.currentOrganizationId}`, JSON.stringify(newOrder));
+            setCardOrder(newOrder);
+            setIsCardOrderModalOpen(false);
+            return;
+        }
+
         if (isAdmin) {
             // Admin saves global default
             if (window.confirm('是否要將此順序設為系統預設值? (所有未自訂順序的使用者將套用此順序)')) {
                 const newSettings = systemSettingsFromProps ? { ...systemSettingsFromProps, defaultCardOrder: newOrder } : { allowGuestView: false, defaultCardOrder: newOrder };
                 await StorageService.saveSystemSettings(newSettings);
-                // Assume parent updates props or we update local cache if needed, but props should update
             }
-            // Admin also updates local view
             setCardOrder(newOrder);
             setIsCardOrderModalOpen(false);
         } else {
@@ -321,39 +343,24 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
 
     const handleResetCardOrder = async () => {
         if (window.confirm(t('confirmResetCardOrder') || '確定要重置為預設順序嗎?')) {
+            if (isDemoSandboxOrg(user.currentOrganizationId)) {
+                localStorage.removeItem(`demo_card_order_${user.currentOrganizationId}`);
+                setCardOrder(STANDARD_DEFAULT_CARD_ORDER);
+                return;
+            }
+
             if (isAdmin) {
-                // Admin resets global default to hardcoded default? Or just clears it?
-                // Let's just reset to the hardcoded list
-                const defaultList: DashboardCardId[] = [
-                    'startInspection',
-                    'abnormalRecheck',
-                    'history',
-                    'myEquipment',
-                    'mapEditor',
-                    'addEquipment',
-                    'healthIndicators',
-                    'addNameList',
-                    'equipmentOverview'
-                ];
-                setCardOrder(defaultList);
+                const newSettings = systemSettingsFromProps
+                    ? { ...systemSettingsFromProps, defaultCardOrder: STANDARD_DEFAULT_CARD_ORDER }
+                    : { allowGuestView: false, defaultCardOrder: STANDARD_DEFAULT_CARD_ORDER };
+                await StorageService.saveSystemSettings(newSettings);
+                setCardOrder(STANDARD_DEFAULT_CARD_ORDER);
             } else {
-                // User clears personal order
                 await StorageService.saveUserCardOrder(user.uid, []);
-                // Reload will fetch global default, or we can just set it to global default now
                 if (systemSettingsFromProps?.defaultCardOrder && systemSettingsFromProps.defaultCardOrder.length > 0) {
                     setCardOrder(systemSettingsFromProps.defaultCardOrder);
                 } else {
-                    setCardOrder([
-                        'startInspection',
-                        'abnormalRecheck',
-                        'history',
-                        'myEquipment',
-                        'mapEditor',
-                        'addEquipment',
-                        'healthIndicators',
-                        'addNameList',
-                        'equipmentOverview'
-                    ]);
+                    setCardOrder(STANDARD_DEFAULT_CARD_ORDER);
                 }
             }
         }
@@ -2657,9 +2664,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                                 {t('lights')}
                                             </p>
                                             <span className="flex items-center gap-0.5 shrink-0">
-                                                <span className="w-1.5 h-1.5 rounded-full bg-red-500 shadow-sm" />
-                                                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-sm" />
-                                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-sm" />
+                                                <span className="w-1.5 h-1.5 rounded-full shadow-sm" style={{ backgroundColor: currentLightSettings?.red?.color || '#ef4444' }} />
+                                                <span className="w-1.5 h-1.5 rounded-full shadow-sm" style={{ backgroundColor: currentLightSettings?.yellow?.color || '#f59e0b' }} />
+                                                <span className="w-1.5 h-1.5 rounded-full shadow-sm" style={{ backgroundColor: currentLightSettings?.green?.color || '#10b981' }} />
                                             </span>
                                         </div>
                                             <p className="text-[11px] font-semibold text-orange-950 group-hover:text-orange-800 transition-colors truncate">
@@ -2674,9 +2681,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                             {/* Signal Housing */}
                                             <rect x="6.5" y="2" width="11" height="20" rx="4" fill="#FFF7ED" stroke="#EA580C" strokeWidth="1.75" />
                                             {/* Red / Amber / Green Lights */}
-                                            <circle cx="12" cy="6.5" r="2.1" fill="#EF4444" />
-                                            <circle cx="12" cy="12" r="2.1" fill="#F59E0B" />
-                                            <circle cx="12" cy="17.5" r="2.1" fill="#10B981" />
+                                            <circle cx="12" cy="6.5" r="2.1" fill={currentLightSettings?.red?.color || '#EF4444'} />
+                                            <circle cx="12" cy="12" r="2.1" fill={currentLightSettings?.yellow?.color || '#F59E0B'} />
+                                            <circle cx="12" cy="17.5" r="2.1" fill={currentLightSettings?.green?.color || '#10B981'} />
                                         </svg>
                                     </div>
                                 </button>
@@ -3078,7 +3085,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onCreateNew, onAddEquipment
                                 }`}>
                                 <span className={`font-bold tracking-wide ${isDarkBg ? 'text-white' : 'text-slate-700'
                                     }`}>
-                                    V 3.1.0
+                                    V 3.1.1
                                 </span>
                                 <span className={isDarkBg ? 'text-white/60' : 'text-slate-400'}>·</span>
                                 <span className="font-medium tracking-wide">

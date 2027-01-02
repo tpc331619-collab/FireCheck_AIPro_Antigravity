@@ -1805,6 +1805,20 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
 
     if (!isOpen) return null;
 
+    const redLightColor = lightSettings?.red?.color || '#ef4444';
+    const abnormalLightColor = lightSettings?.abnormal?.color || '#f97316';
+    const yellowLightColor = lightSettings?.yellow?.color || '#facc15';
+    const greenLightColor = lightSettings?.green?.color || '#10b981';
+
+    const getStatusPillStyle = (hex: string, defaultHex: string): React.CSSProperties | undefined => {
+        if (!hex || hex.toLowerCase() === defaultHex.toLowerCase()) return undefined;
+        return {
+            backgroundColor: `${hex}18`,
+            borderColor: `${hex}55`,
+            color: hex,
+        };
+    };
+
     // Map Selection View
     if (viewMode === 'SELECT') {
         return (
@@ -1829,13 +1843,29 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-w-6xl mx-auto">
                             {maps.map(map => {
                                 const st = mapStatsById[map.id] || { pending: 0, abnormal: 0, canInspect: 0, done: 0 };
+                                const accentColor =
+                                    st.pending > 0
+                                        ? redLightColor
+                                        : st.abnormal > 0
+                                        ? abnormalLightColor
+                                        : st.canInspect > 0
+                                        ? yellowLightColor
+                                        : greenLightColor;
+                                const pendingPillStyle = getStatusPillStyle(redLightColor, '#ef4444');
+                                const abnormalPillStyle = getStatusPillStyle(abnormalLightColor, '#f97316');
+                                const canInspectPillStyle = getStatusPillStyle(yellowLightColor, '#facc15');
+                                const donePillStyle = getStatusPillStyle(greenLightColor, '#10b981');
+
                                 return (
                                     <button
                                         key={map.id}
                                         onClick={() => handleMapSelect(map)}
                                         className="group relative bg-white rounded-lg border border-slate-300/90 overflow-hidden hover:border-blue-500 hover:shadow-md transition-all active:scale-[0.99] text-left"
                                     >
-                                        <div className={`absolute inset-y-0 left-0 w-1.5 z-10 ${st.pending > 0 ? 'bg-red-500' : st.abnormal > 0 ? 'bg-orange-500' : st.canInspect > 0 ? 'bg-amber-400' : 'bg-emerald-500'}`} />
+                                        <div
+                                            className="absolute inset-y-0 left-0 w-1.5 z-10"
+                                            style={{ backgroundColor: accentColor }}
+                                        />
                                         <div className="aspect-video bg-slate-100 relative border-b border-slate-200">
                                             <img
                                                 src={map.imageUrl}
@@ -1855,25 +1885,37 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                                             </div>
                                             <div className="flex items-center flex-wrap gap-1.5 text-[11px] font-extrabold tabular-nums">
                                                 {st.pending > 0 && (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                                                    <span
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${pendingPillStyle ? '' : 'bg-red-50 text-red-700 border-red-200'}`}
+                                                        style={pendingPillStyle}
+                                                    >
+                                                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: redLightColor }} />
                                                         待檢 {st.pending}
                                                     </span>
                                                 )}
                                                 {st.abnormal > 0 && (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200">
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                                                    <span
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${abnormalPillStyle ? '' : 'bg-orange-50 text-orange-700 border-orange-200'}`}
+                                                        style={abnormalPillStyle}
+                                                    >
+                                                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: abnormalLightColor }} />
                                                         異常 {st.abnormal}
                                                     </span>
                                                 )}
                                                 {st.canInspect > 0 && (
-                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                                                        <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                                    <span
+                                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${canInspectPillStyle ? '' : 'bg-amber-50 text-amber-800 border-amber-200'}`}
+                                                        style={canInspectPillStyle}
+                                                    >
+                                                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: yellowLightColor }} />
                                                         可檢 {st.canInspect}
                                                     </span>
                                                 )}
-                                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                                <span
+                                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${donePillStyle ? '' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}
+                                                    style={donePillStyle}
+                                                >
+                                                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: greenLightColor }} />
                                                     不需檢查 {st.done}
                                                 </span>
                                             </div>
@@ -1889,6 +1931,10 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
     }
 
     const currentMapStats = currentMap ? (mapStatsById[currentMap.id] || { pending: 0, abnormal: 0, canInspect: 0, done: 0 }) : { pending: 0, abnormal: 0, canInspect: 0, done: 0 };
+    const hdrPendingStyle = getStatusPillStyle(redLightColor, '#ef4444');
+    const hdrAbnormalStyle = getStatusPillStyle(abnormalLightColor, '#f97316');
+    const hdrCanInspectStyle = getStatusPillStyle(yellowLightColor, '#facc15');
+    const hdrDoneStyle = getStatusPillStyle(greenLightColor, '#10b981');
 
     // Inspection View
     return (
@@ -1902,25 +1948,41 @@ const MapViewInspection: React.FC<MapViewInspectionProps> = ({ user, isOpen, onC
                 <h2 className="text-base sm:text-lg font-extrabold truncate max-w-[160px] sm:max-w-[280px] text-slate-900">{currentMap?.name}</h2>
                 <div className="flex items-center gap-1 sm:gap-1.5 text-[11px] font-extrabold tabular-nums shrink-0">
                     {currentMapStats.pending > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200" title="待檢查（紅燈）">
-                            <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                        <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${hdrPendingStyle ? '' : 'bg-red-50 text-red-700 border-red-200'}`}
+                            style={hdrPendingStyle}
+                            title="待檢查"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: redLightColor }} />
                             <span className="hidden sm:inline">待檢</span> {currentMapStats.pending}
                         </span>
                     )}
                     {currentMapStats.abnormal > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200" title="異常待複檢（橘燈）">
-                            <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                        <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${hdrAbnormalStyle ? '' : 'bg-orange-50 text-orange-700 border-orange-200'}`}
+                            style={hdrAbnormalStyle}
+                            title="異常待複檢"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: abnormalLightColor }} />
                             <span className="hidden sm:inline">異常</span> {currentMapStats.abnormal}
                         </span>
                     )}
                     {currentMapStats.canInspect > 0 && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200" title="可提前檢查（黃燈）">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                        <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${hdrCanInspectStyle ? '' : 'bg-amber-50 text-amber-800 border-amber-200'}`}
+                            style={hdrCanInspectStyle}
+                            title="可提前檢查"
+                        >
+                            <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: yellowLightColor }} />
                             <span className="hidden sm:inline">可檢</span> {currentMapStats.canInspect}
                         </span>
                     )}
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200" title="不需檢查（綠燈）">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border ${hdrDoneStyle ? '' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}
+                        style={hdrDoneStyle}
+                        title="不需檢查"
+                    >
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: greenLightColor }} />
                         <span className="hidden sm:inline">不需檢查</span> {currentMapStats.done}
                     </span>
                 </div>

@@ -652,20 +652,18 @@ const MyEquipment: React.FC<MyEquipmentProps> = ({
                       {filteredEquipment.map((item, index) => {
                         // Logic to determine status color shared with the indicator logic below
                         const status = getFrequencyStatus(item, lightSettings);
-                        let borderColorClass = 'border-l-slate-300'; // Fallback
+                        let leftBorderHex = '#cbd5e1'; // slate-300 fallback
 
-                        if (status === 'COMPLETED') borderColorClass = 'border-l-green-500';
-                        else if (status === 'CAN_INSPECT') borderColorClass = 'border-l-blue-500';
-                        else if (status === 'PENDING') borderColorClass = 'border-l-red-500';
-                        else if (status === 'UNNECESSARY') borderColorClass = 'border-l-slate-400';
-
-                        // Check for custom colors from lightSettings if needed, but standard classes are safer for now unless we do inline styles.
-                        // For simplicity and performance, mapping to Tailwind classes is preferred here.
+                        if (status === 'COMPLETED') leftBorderHex = lightSettings?.completed?.color || '#22c55e';
+                        else if (status === 'CAN_INSPECT') leftBorderHex = lightSettings?.yellow?.color || '#3b82f6';
+                        else if (status === 'PENDING') leftBorderHex = lightSettings?.red?.color || '#ef4444';
+                        else if (status === 'UNNECESSARY') leftBorderHex = lightSettings?.green?.color || '#94a3b8';
 
                         return (
                           <div
                             key={item.id}
-                            className={`bg-white p-5 hover:bg-slate-50/70 transition-all flex flex-col sm:flex-row sm:items-center gap-4 group border border-slate-300/80 border-l-4 ${borderColorClass} shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:shadow-md hover:-translate-y-0.5 hover:border-slate-400 rounded-2xl relative overflow-hidden cursor-pointer ${selectedIds.has(item.id) ? 'bg-indigo-50/50 border-indigo-300 ring-2 ring-indigo-500/20 translate-x-1' : ''}`}
+                            style={{ borderLeftColor: leftBorderHex }}
+                            className={`bg-white p-5 hover:bg-slate-50/70 transition-all flex flex-col sm:flex-row sm:items-center gap-4 group border border-slate-300/80 border-l-4 shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:shadow-md hover:-translate-y-0.5 hover:border-slate-400 rounded-2xl relative overflow-hidden cursor-pointer ${selectedIds.has(item.id) ? 'bg-indigo-50/50 border-indigo-300 ring-2 ring-indigo-500/20 translate-x-1' : ''}`}
                             onClick={() => setPassportEquipment(item)}
                             title="點擊查看設備近期巡檢與維修履歷"
                           >

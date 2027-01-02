@@ -1,6 +1,7 @@
 import {
     collection,
     doc,
+    deleteDoc,
     getDoc,
     getDocs,
     query,
@@ -287,6 +288,11 @@ export async function resetDemoSandbox(
         deleteCollectionByOrg(`reports_${currentYear}`, targetOrgId),
         deleteCollectionByOrg(`reports_${currentYear - 1}`, targetOrgId),
         deleteCollectionByOrg('reports', targetOrgId),
+        // 同步清除此沙盒自訂過之「設備分類」及 Demo 帳號可能殘留的雲端卡片順序設定
+        deleteDoc(doc(db, 'hierarchies', targetOrgId)).catch(() => {}),
+        ...(currentUser.email && /^demo\d*@/i.test(currentUser.email)
+            ? [deleteDoc(doc(db, 'settings', `cardOrder_${currentUser.uid}`)).catch(() => {})]
+            : []),
     ]);
 
     // 同步將「燈號規則設定」恢復為標準預設值（紅燈 <=2天、黃燈 <=5天、綠燈 >=7天、異常橘色、已完成綠色）

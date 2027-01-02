@@ -1061,8 +1061,11 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                 title="點擊篩選需檢查設備（再點一次解除）"
                                             >
                                                 <div className="flex items-center justify-between gap-1.5 mb-1">
-                                                    <p className="text-xs font-bold uppercase tracking-wider text-rose-700">{t('needInspection')}</p>
-                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'PENDING' ? 'bg-red-500 animate-pulse' : 'bg-red-400/70'}`} />
+                                                    <p className="text-xs font-bold uppercase tracking-wider" style={{ color: lightSettings?.red?.color || '#be123c' }}>{t('needInspection')}</p>
+                                                    <span
+                                                        className={`w-2 h-2 rounded-full ${statusFilter === 'PENDING' ? 'animate-pulse' : 'opacity-75'}`}
+                                                        style={{ backgroundColor: lightSettings?.red?.color || '#ef4444' }}
+                                                    />
                                                 </div>
                                                 <p className="text-2xl font-black text-slate-900 tabular-nums">{needInspectionCount}</p>
                                                 <p className="text-[11px] text-slate-600 mt-1 font-semibold">
@@ -1123,8 +1126,11 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                 title="點擊篩選異常設備（再點一次解除）"
                                             >
                                                 <div className="flex items-center justify-between gap-1.5 mb-1">
-                                                    <p className="text-xs font-bold uppercase tracking-wider text-orange-700">{t('abnormal')}</p>
-                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'ABNORMAL' ? 'bg-orange-500 animate-pulse' : 'bg-orange-400/70'}`} />
+                                                    <p className="text-xs font-bold uppercase tracking-wider" style={{ color: lightSettings?.abnormal?.color || '#c2410c' }}>{t('abnormal')}</p>
+                                                    <span
+                                                        className={`w-2 h-2 rounded-full ${statusFilter === 'ABNORMAL' ? 'animate-pulse' : 'opacity-75'}`}
+                                                        style={{ backgroundColor: lightSettings?.abnormal?.color || '#f97316' }}
+                                                    />
                                                 </div>
                                                 <p className="text-2xl font-black text-slate-900 tabular-nums">{abnormalCount}</p>
                                                 <div className="flex items-center justify-between gap-2 mt-1">
@@ -1162,8 +1168,11 @@ const ChecklistInspection: React.FC<ChecklistInspectionProps> = ({
                                                 title="點擊篩選不需檢查設備（再點一次解除）"
                                             >
                                                 <div className="flex items-center justify-between gap-1.5 mb-1">
-                                                    <p className="text-xs font-bold text-emerald-800 uppercase tracking-wider">{t('notNeeded')}</p>
-                                                    <span className={`w-2 h-2 rounded-full ${statusFilter === 'NOT_NEEDED' ? 'bg-emerald-600 animate-pulse' : 'bg-emerald-500/70'}`} />
+                                                    <p className="text-xs font-bold uppercase tracking-wider" style={{ color: lightSettings?.green?.color || '#065f46' }}>{t('notNeeded')}</p>
+                                                    <span
+                                                        className={`w-2 h-2 rounded-full ${statusFilter === 'NOT_NEEDED' ? 'animate-pulse' : 'opacity-75'}`}
+                                                        style={{ backgroundColor: lightSettings?.green?.color || '#10b981' }}
+                                                    />
                                                 </div>
                                                 <p className="text-2xl font-black text-slate-900 tabular-nums">{notNeededCount}</p>
                                                 <p className="text-[11px] text-slate-600 mt-1 font-semibold">
